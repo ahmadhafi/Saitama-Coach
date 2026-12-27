@@ -1,0 +1,27 @@
+{
+  "name": "saitama-project",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Local-first PWA home coach with camera pose form analysis, 2027 Saitama progression, running logs, and adherence tracking.",
+  "scripts": {
+    "setup:mediapipe": "node scripts/setup-mediapipe.mjs",
+    "predev": "node scripts/setup-mediapipe.mjs",
+    "dev": "vite",
+    "prebuild": "node scripts/setup-mediapipe.mjs",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "preview": "vite preview",
+    "package:cpanel": "node scripts/package-cpanel.mjs"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "^1.5.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,289 @@
+import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
+import type { NormalizedLandmark } from './types';
+
+export interface PoseEngineState {
+  status: 'idle' | 'loading_model' | 'starting_camera' | 'running' | 'error';
+  delegate: 'GPU' | 'CPU' | null;
+  errorMessage: string | null;
+  inferenceMs: number;
+  fps: number;
+  facingMode: 'user' | 'environment';
+}
+
+export function resolveAppBaseUrl(): string {
+  const manifestEl = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+  if (manifestEl?.href) {
+    return new URL('.', manifestEl.href).href;
+  }
+  return new URL('./', window.location.href).href;
+}
+
+export class LocalPoseEngine {
+  private landmarker: PoseLandmarker | null = null;
+  private delegate: 'GPU' | 'CPU' | null = null;
+  private stream: MediaStream | null = null;
+  private videoEl: HTMLVideoElement | null = null;
+  private rafId: number | null = null;
+  private lastVideoTime = -1;
+  private lastFrameTs = 0;
+  private fpsSmoothed = 0;
+  private running = false;
+  private facingMode: 'user' | 'environment' = 'user';
+  private wakeLock: WakeLockSentinel | null = null;
+
+  private onLandmarks:
+    | ((
+        landmarks: NormalizedLandmark[] | null,
+        timestampMs: number,
+        width: number,
+        height: number,
+        stats: { fps: number; inferenceMs: number; delegate: 'GPU' | 'CPU' | null },
+      ) => void)
+    | null = null;
+  private onState: ((state: PoseEngineState) => void) | null = null;
+
+  getFacingMode(): 'user' | 'environment' {
+    return this.facingMode;
+  }
+
+  getDelegate(): 'GPU' | 'CPU' | null {
+    return this.delegate;
+  }
+
+  private emitState(
+    status: PoseEngineState['status'],
+    errorMessage: string | null = null,
+    inferenceMs = 0,
+  ): void {
+    this.onState?.({
+      status,
+      delegate: this.delegate,
+      errorMessage,
+      inferenceMs,
+      fps: this.fpsSmoothed,
+      facingMode: this.facingMode,
+    });
+  }
+
+  async ensureModelLoaded(): Promise<void> {
+    if (this.landmarker) return;
+    this.emitState('loading_model');
+
+    const baseUrl = resolveAppBaseUrl();
+    const wasmRoot = `${baseUrl}mediapipe/wasm`;
+    const modelUrl = `${baseUrl}mediapipe/models/pose_landmarker_lite.task`;
+
+    const vision = await FilesetResolver.forVisionTasks(wasmRoot);
+
+    try {
+      this.landmarker = await PoseLandmarker.createFromOptions(vision, {
+        baseOptions: {
+          modelAssetPath: modelUrl,
+          delegate: 'GPU',
+        },
+        runningMode: 'VIDEO',
+        numPoses: 1,
+        minPoseDetectionConfidence: 0.55,
+        minPosePresenceConfidence: 0.55,
+        minTrackingConfidence: 0.55,
+      });
+      this.delegate = 'GPU';
+    } catch {
+      this.landmarker = await PoseLandmarker.createFromOptions(vision, {
+        baseOptions: {
+          modelAssetPath: modelUrl,
+          delegate: 'CPU',
+        },
+        runningMode: 'VIDEO',
+        numPoses: 1,
+        minPoseDetectionConfidence: 0.55,
+        minPosePresenceConfidence: 0.55,
+        minTrackingConfidence: 0.55,
+      });
+      this.delegate = 'CPU';
+    }
+  }
+
+  private async requestWakeLock(): Promise<void> {
+    try {
+      const nav = navigator as Navigator & {
+        wakeLock?: { request(type: 'screen'): Promise<WakeLockSentinel> };
+      };
+      if (nav.wakeLock && !this.wakeLock) {
+        this.wakeLock = await nav.wakeLock.request('screen');
+        this.wakeLock.addEventListener('release', () => {
+          this.wakeLock = null;
+        });
+      }
+    } catch {
+      // Optional API; fail silently when unavailable.
+    }
+  }
+
+  private async releaseWakeLock(): Promise<void> {
+    try {
+      if (this.wakeLock) {
+        await this.wakeLock.release();
+        this.wakeLock = null;
+      }
+    } catch {
+      this.wakeLock = null;
+    }
+  }
+
+  async start(opts: {
+    videoEl: HTMLVideoElement;
+    facingMode: 'user' | 'environment';
+    onLandmarks: NonNullable<LocalPoseEngine['onLandmarks']>;
+    onState: NonNullable<LocalPoseEngine['onState']>;
+  }): Promise<void> {
+    this.stop();
+    this.videoEl = opts.videoEl;
+    this.facingMode = opts.facingMode;
+    this.onLandmarks = opts.onLandmarks;
+    this.onState = opts.onState;
+
+    try {
+      await this.ensureModelLoaded();
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : typeof Event !== 'undefined' && err instanceof Event
+            ? `Failed to load MediaPipe runtime script (${(err.target as HTMLScriptElement | null)?.src ?? 'mediapipe/wasm/vision_wasm_internal.js'}). Confirm MIME types and HTTPS on your host.`
+            : String(err);
+      this.emitState(
+        'error',
+        `Local Pose Landmarker failed to load (${msg}). You can still run Debug Simulations or log sets manually.`,
+      );
+      return;
+    }
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      this.emitState(
+        'error',
+        'Camera API unavailable. On Android Chrome, open over HTTPS (cPanel SSL) or localhost. You can use Debug Simulation or Manual Log below.',
+      );
+      return;
+    }
+
+    this.emitState('starting_camera');
+    try {
+      this.stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: this.facingMode },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        },
+        audio: false,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.emitState(
+        'error',
+        `Camera access unavailable (${msg}). Allow camera permission over HTTPS, or use Debug Simulation / Manual Log below.`,
+      );
+      return;
+    }
+
+    if (!this.videoEl) return;
+    this.videoEl.srcObject = this.stream;
+    this.videoEl.playsInline = true;
+    this.videoEl.muted = true;
+    try {
+      await this.videoEl.play();
+    } catch {
+      // Some browsers resolve play after metadata arrives
+    }
+
+    await this.requestWakeLock();
+    this.running = true;
+    this.lastVideoTime = -1;
+    this.lastFrameTs = performance.now();
+    this.emitState('running');
+    this.loop();
+  }
+
+  async flipCamera(): Promise<void> {
+    if (!this.videoEl || !this.onLandmarks || !this.onState) return;
+    const nextFacing = this.facingMode === 'user' ? 'environment' : 'user';
+    await this.start({
+      videoEl: this.videoEl,
+      facingMode: nextFacing,
+      onLandmarks: this.onLandmarks,
+      onState: this.onState,
+    });
+  }
+
+  private loop = (): void => {
+    if (!this.running || !this.videoEl || !this.landmarker) return;
+
+    const video = this.videoEl;
+    if (video.readyState >= 2 && video.currentTime !== this.lastVideoTime) {
+      this.lastVideoTime = video.currentTime;
+      const t0 = performance.now();
+      const result = this.landmarker.detectForVideo(video, t0);
+      const t1 = performance.now();
+      const inferenceMs = t1 - t0;
+
+      const dt = t1 - this.lastFrameTs;
+      if (dt > 0 && dt < 2000) {
+        const instFps = 1000 / dt;
+        this.fpsSmoothed =
+          this.fpsSmoothed === 0 ? instFps : this.fpsSmoothed * 0.8 + instFps * 0.2;
+      }
+      this.lastFrameTs = t1;
+
+      const firstPose = result.landmarks?.[0] ?? null;
+      const landmarks: NormalizedLandmark[] | null = firstPose
+        ? firstPose.map((lm) => ({
+            x: lm.x,
+            y: lm.y,
+            z: lm.z,
+            visibility: lm.visibility ?? 1,
+          }))
+        : null;
+
+      this.onLandmarks?.(
+        landmarks,
+        t0,
+        video.videoWidth || 640,
+        video.videoHeight || 480,
+        {
+          fps: this.fpsSmoothed,
+          inferenceMs,
+          delegate: this.delegate,
+        },
+      );
+    }
+
+    this.rafId = requestAnimationFrame(this.loop);
+  };
+
+  stop(): void {
+    this.running = false;
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    if (this.stream) {
+      for (const track of this.stream.getTracks()) {
+        track.stop();
+      }
+      this.stream = null;
+    }
+    if (this.videoEl) {
+      this.videoEl.srcObject = null;
+    }
+    void this.releaseWakeLock();
+  }
+
+  dispose(): void {
+    this.stop();
+    if (this.landmarker) {
+      this.landmarker.close();
+      this.landmarker = null;
+      this.delegate = null;
+    }
+  }
+}
