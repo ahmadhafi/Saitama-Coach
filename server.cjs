@@ -8,10 +8,10 @@
  * - Computes live Together / Partner Leaderboard progress so partners can push each other.
  */
 
-const crypto = require('node:crypto');
-const fs = require('node:fs');
-const http = require('node:http');
-const path = require('node:path');
+const crypto = require('crypto');
+const fs = require('fs');
+const http = require('http');
+const path = require('path');
 
 const ROOT_DIR = __dirname;
 const DIST_DIR = path.join(ROOT_DIR, 'dist');
@@ -21,8 +21,8 @@ const STATES_DIR = path.join(DATA_DIR, 'states');
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
 const LEGACY_STATE_FILE = path.join(DATA_DIR, 'saitama-state.json');
 
-const PORT = Number(process.env.PORT) || 3000;
-const HOST = process.env.HOST || '0.0.0.0';
+const PORT = process.env.PORT || 3000;
+const HOST = process.env.HOST || '';
 const MAX_BODY_BYTES = 5 * 1024 * 1024; // 5 MB safety limit
 const TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 
@@ -632,6 +632,12 @@ const server = http.createServer(async (req, res) => {
   serveStatic(req, res, urlObj.pathname);
 });
 
-server.listen(PORT, HOST, () => {
-  console.log(`[saitama-server] Listening on http://${HOST}:${PORT} (serving ${DIST_DIR})`);
-});
+const onListening = () => {
+  console.log(`[saitama-server] Listening on ${HOST ? `http://${HOST}:` : 'port '}${PORT} (serving ${DIST_DIR})`);
+};
+
+if (HOST) {
+  server.listen(PORT, HOST, onListening);
+} else {
+  server.listen(PORT, onListening);
+}
