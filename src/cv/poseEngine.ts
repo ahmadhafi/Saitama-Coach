@@ -1,9 +1,11 @@
 import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
+import { initRustBiomechanics, isRustWasmReady, rustSmoothLandmarks } from './rustWasm';
 import type { NormalizedLandmark } from './types';
 
 export interface PoseEngineState {
   status: 'idle' | 'loading_model' | 'starting_camera' | 'running' | 'error';
   delegate: 'GPU' | 'CPU' | null;
+  rustWasm: boolean;
   errorMessage: string | null;
   inferenceMs: number;
   fps: number;
@@ -34,10 +36,16 @@ export class LocalPoseEngine {
   private onLandmarks:
     | ((
         landmarks: NormalizedLandmark[] | null,
+        worldLandmarks: NormalizedLandmark[] | null,
         timestampMs: number,
         width: number,
         height: number,
-        stats: { fps: number; inferenceMs: number; delegate: 'GPU' | 'CPU' | null },
+        stats: {
+          fps: number;
+          inferenceMs: number;
+          delegate: 'GPU' | 'CPU' | null;
+          rustWasm: boolean;
+        },
       ) => void)
     | null = null;
   private onState: ((state: PoseEngineState) => void) | null = null;
@@ -58,6 +66,7 @@ export class LocalPoseEngine {
     this.onState?.({
       status,
       delegate: this.delegate,
+      rustWasm: isRustWasmReady(),
       errorMessage,
       inferenceMs,
       fps: this.fpsSmoothed,
@@ -66,14 +75,25 @@ export class LocalPoseEngine {
   }
 
   async ensureModelLoaded(): Promise<void> {
+    const baseUrl = resolveAppBaseUrl();
+    // Initialize zero-dependency Rust 3D biomechanics WASM in parallel
+    await initRustBiomechanics(baseUrl);
+
     if (this.landmarker) return;
     this.emitState('loading_model');
 
-    const baseUrl = resolveAppBaseUrl();
     const wasmRoot = `${baseUrl}mediapipe/wasm`;
-    const modelUrl = `${baseUrl}mediapipe/models/pose_landmarker_lite.task`;
+    const modelUrl = `${baseUrl}mediapipe/models/pose_landmarker_full.task`;
 
     const vision = await FilesetResolver.forVisionTasks(wasmRoot);
+
+    const commonOpts = {
+      runningMode: 'VIDEO' as const,
+      numPoses: 1,
+      minPoseDetectionConfidence: 0.45,
+      minPosePresenceConfidence: 0.45,
+      minTrackingConfidence: 0.45,
+    };
 
     try {
       this.landmarker = await PoseLandmarker.createFromOptions(vision, {
@@ -81,11 +101,7 @@ export class LocalPoseEngine {
           modelAssetPath: modelUrl,
           delegate: 'GPU',
         },
-        runningMode: 'VIDEO',
-        numPoses: 1,
-        minPoseDetectionConfidence: 0.55,
-        minPosePresenceConfidence: 0.55,
-        minTrackingConfidence: 0.55,
+        ...commonOpts,
       });
       this.delegate = 'GPU';
     } catch {
@@ -94,11 +110,7 @@ export class LocalPoseEngine {
           modelAssetPath: modelUrl,
           delegate: 'CPU',
         },
-        runningMode: 'VIDEO',
-        numPoses: 1,
-        minPoseDetectionConfidence: 0.55,
-        minPosePresenceConfidence: 0.55,
-        minTrackingConfidence: 0.55,
+        ...commonOpts,
       });
       this.delegate = 'CPU';
     }
@@ -116,7 +128,7 @@ export class LocalPoseEngine {
         });
       }
     } catch {
-      // Optional API; fail silently when unavailable.
+      // Optional API
     }
   }
 
@@ -169,11 +181,13 @@ export class LocalPoseEngine {
 
     this.emitState('starting_camera');
     try {
+      // 640x480 ideal gives faster mobile inference (MediaPipe resizes internally to 256x256)
       this.stream = await navigator.mediaDevices.getUserMedia({
         video: {
           facingMode: { ideal: this.facingMode },
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
+          width: { ideal: 640 },
+          height: { ideal: 480 },
+          frameRate: { ideal: 30 },
         },
         audio: false,
       });
@@ -235,8 +249,23 @@ export class LocalPoseEngine {
       this.lastFrameTs = t1;
 
       const firstPose = result.landmarks?.[0] ?? null;
-      const landmarks: NormalizedLandmark[] | null = firstPose
+      const rawLandmarks: NormalizedLandmark[] | null = firstPose
         ? firstPose.map((lm) => ({
+            x: lm.x,
+            y: lm.y,
+            z: lm.z,
+            visibility: lm.visibility ?? 1,
+          }))
+        : null;
+
+      // Smooth 2D image landmarks via Rust WASM One-Euro filter when active
+      const landmarks = rawLandmarks
+        ? rustSmoothLandmarks(rawLandmarks, t0, 1.4, 0.05, 1.0) ?? rawLandmarks
+        : null;
+
+      const firstWorld = result.worldLandmarks?.[0] ?? null;
+      const worldLandmarks: NormalizedLandmark[] | null = firstWorld
+        ? firstWorld.map((lm) => ({
             x: lm.x,
             y: lm.y,
             z: lm.z,
@@ -246,6 +275,7 @@ export class LocalPoseEngine {
 
       this.onLandmarks?.(
         landmarks,
+        worldLandmarks,
         t0,
         video.videoWidth || 640,
         video.videoHeight || 480,
@@ -253,6 +283,7 @@ export class LocalPoseEngine {
           fps: this.fpsSmoothed,
           inferenceMs,
           delegate: this.delegate,
+          rustWasm: isRustWasmReady(),
         },
       );
     }

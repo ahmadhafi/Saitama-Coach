@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  angleBetween3D,
   angleBetweenPoints,
   angleFromHorizontal,
   angleFromVertical,
+  angleFromVertical3D,
   OneEuroFilter,
   pointToSegmentHorizontalGap,
   toPixelLandmarks,
@@ -89,5 +91,15 @@ describe('CV geometry math', () => {
     // Big rapid movement resets cleanly after gap > 350ms
     const jumped = filter.filter(0.85, 5000);
     expect(jumped).toBeCloseTo(0.85, 5);
+  });
+
+  it('computes perspective-invariant 3D joint angles and 3D trunk lean', () => {
+    const a = { x: 0, y: 1, z: 0 };
+    const b = { x: 0, y: 0, z: 0 };
+    const c = { x: Math.SQRT1_2, y: 0, z: Math.SQRT1_2 };
+    expect(angleBetween3D(a, b, c)).toBeCloseTo(90, 2);
+    expect(
+      angleFromVertical3D({ x: 0.35355, y: -0.5, z: 0.35355 }, { x: 0, y: 0, z: 0 }),
+    ).toBeCloseTo(45, 1);
   });
 });

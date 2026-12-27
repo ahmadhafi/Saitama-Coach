@@ -1,7 +1,9 @@
 import { LM, SIDE_CHAINS } from '../landmarks';
 import {
+  angleBetween3D,
   angleBetweenPoints,
   angleFromVertical,
+  angleFromVertical3D,
   distance2D,
   pickBetterSide,
   PoseSmoother,
@@ -32,7 +34,7 @@ import { buildOhpPose, repWave } from './syntheticPoses';
 export class OhpAnalyzer implements ExerciseAnalyzer {
   readonly id = 'overhead_press' as const;
   private readonly smoother = new PoseSmoother(1.3, 0.04, 1.0);
-  private readonly occlusion = new OcclusionGate(180);
+  private readonly occlusion = new OcclusionGate(220);
 
   private phase: RepPhase = 'SETUP';
   private validReps = 0;
@@ -69,6 +71,7 @@ export class OhpAnalyzer implements ExerciseAnalyzer {
     timestampMs: number,
     frameWidth: number,
     frameHeight: number,
+    worldLandmarks?: ReadonlyArray<NormalizedLandmark> | null,
   ): FrameAnalysis {
     if (!rawLandmarks || rawLandmarks.length < 33) {
       this.occlusion.update(false, timestampMs);
@@ -87,7 +90,7 @@ export class OhpAnalyzer implements ExerciseAnalyzer {
       [LM.NOSE, LM.LEFT_SHOULDER, LM.LEFT_ELBOW, LM.LEFT_WRIST, LM.LEFT_HIP, LM.LEFT_KNEE],
       [LM.NOSE, LM.RIGHT_SHOULDER, LM.RIGHT_ELBOW, LM.RIGHT_WRIST, LM.RIGHT_HIP, LM.RIGHT_KNEE],
     );
-    const isVisible = best.minVis >= 0.58 && best.allInBounds;
+    const isVisible = best.minVis >= 0.45 && best.allInBounds;
 
     if (this.occlusion.update(isVisible, timestampMs)) {
       this.phase = 'SETUP';
@@ -135,10 +138,19 @@ export class OhpAnalyzer implements ExerciseAnalyzer {
     const knee = pts[c.knee]!;
     const ankle = pts[c.ankle]!;
 
-    const elbowAngle = angleBetweenPoints(shoulder, elbow, wrist);
-    const shoulderFlexion = angleBetweenPoints(hip, shoulder, elbow);
-    const kneeAngle = angleBetweenPoints(hip, knee, ankle);
-    const trunkLean = angleFromVertical(shoulder, hip);
+    const hasWorld = Boolean(worldLandmarks && worldLandmarks.length >= 33);
+    const elbowAngle = hasWorld
+      ? angleBetween3D(worldLandmarks![c.shoulder]!, worldLandmarks![c.elbow]!, worldLandmarks![c.wrist]!)
+      : angleBetweenPoints(shoulder, elbow, wrist);
+    const shoulderFlexion = hasWorld
+      ? angleBetween3D(worldLandmarks![c.hip]!, worldLandmarks![c.shoulder]!, worldLandmarks![c.elbow]!)
+      : angleBetweenPoints(hip, shoulder, elbow);
+    const kneeAngle = hasWorld
+      ? angleBetween3D(worldLandmarks![c.hip]!, worldLandmarks![c.knee]!, worldLandmarks![c.ankle]!)
+      : angleBetweenPoints(hip, knee, ankle);
+    const trunkLean = hasWorld
+      ? angleFromVertical3D(worldLandmarks![c.shoulder]!, worldLandmarks![c.hip]!)
+      : angleFromVertical(shoulder, hip);
     const torsoLen = Math.max(distance2D(shoulder, hip), 1);
 
     const facingDir = nose.x >= shoulder.x ? 1 : -1;

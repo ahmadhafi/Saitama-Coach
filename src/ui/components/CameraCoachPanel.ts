@@ -78,6 +78,10 @@ export class CameraCoachPanel {
   private cameraError: string | null = null;
   private cameraStatusText = 'Ready';
   private engineDelegate: 'GPU' | 'CPU' | null = null;
+  private engineRustWasm = false;
+  private latestHas3DWorld = false;
+  private videoWidth = 640;
+  private videoHeight = 480;
   private engineFps = 0;
   private engineInfMs = 0;
   private disposed = false;
@@ -441,16 +445,17 @@ export class CameraCoachPanel {
         onState: (state) => {
           if (this.disposed || this.mode !== 'active') return;
           this.engineDelegate = state.delegate;
+          this.engineRustWasm = state.rustWasm;
           this.engineFps = state.fps;
           this.engineInfMs = state.inferenceMs;
           const statusEl = this.opts.container.querySelector('#cam-status-line');
           const errEl = this.opts.container.querySelector<HTMLElement>('#cam-error-box');
           if (state.status === 'loading_model') {
-            this.cameraStatusText = 'Loading bundled MediaPipe Pose model...';
+            this.cameraStatusText = 'Loading bundled MediaPipe Full Pose model + Rust WASM...';
           } else if (state.status === 'starting_camera') {
             this.cameraStatusText = 'Requesting camera permission...';
           } else if (state.status === 'running') {
-            this.cameraStatusText = `Camera live (${state.delegate ?? 'CPU'} delegate)`;
+            this.cameraStatusText = `Camera live — Full 3D (${state.delegate ?? 'CPU'} + ${state.rustWasm ? 'Rust WASM' : 'JS'})`;
             this.cameraError = null;
           } else if (state.status === 'error') {
             this.cameraStatusText = 'Camera unavailable — Debug Simulator or Manual Log ready';
@@ -466,13 +471,23 @@ export class CameraCoachPanel {
             }
           }
         },
-        onLandmarks: (landmarks, timestampMs, width, height, stats) => {
+        onLandmarks: (landmarks, worldLandmarks, timestampMs, width, height, stats) => {
           if (this.disposed || this.mode !== 'active' || this.isSimulating) return;
           this.engineFps = stats.fps;
           this.engineInfMs = stats.inferenceMs;
           this.engineDelegate = stats.delegate;
+          this.engineRustWasm = stats.rustWasm;
+          this.videoWidth = width;
+          this.videoHeight = height;
           this.latestLandmarks = landmarks;
-          const analysis = this.analyzer.update(landmarks, timestampMs, width, height);
+          this.latestHas3DWorld = Boolean(worldLandmarks && worldLandmarks.length >= 33);
+          const analysis = this.analyzer.update(
+            landmarks,
+            timestampMs,
+            width,
+            height,
+            worldLandmarks,
+          );
           this.latestAnalysis = analysis;
           this.updateReadoutDOM(analysis);
           this.paintOverlay(false);
@@ -625,6 +640,8 @@ export class CameraCoachPanel {
       ctx,
       width: w,
       height: h,
+      videoWidth: isSimulation ? 640 : this.videoWidth,
+      videoHeight: isSimulation ? 640 : this.videoHeight,
       landmarks: this.latestLandmarks,
       analysis: this.latestAnalysis,
       mirrorX: !isSimulation && this.engine.getFacingMode() === 'user',
@@ -632,6 +649,8 @@ export class CameraCoachPanel {
       fps: this.engineFps,
       inferenceMs: this.engineInfMs,
       delegate: this.engineDelegate,
+      rustWasm: this.engineRustWasm,
+      has3DWorld: !isSimulation && this.latestHas3DWorld,
       isSimulation,
     });
   }

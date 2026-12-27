@@ -5,6 +5,8 @@ export interface OverlayRenderOptions {
   ctx: CanvasRenderingContext2D;
   width: number;
   height: number;
+  videoWidth?: number;
+  videoHeight?: number;
   landmarks: ReadonlyArray<NormalizedLandmark> | null;
   analysis: FrameAnalysis | null;
   mirrorX: boolean;
@@ -12,13 +14,16 @@ export interface OverlayRenderOptions {
   fps: number;
   inferenceMs: number;
   delegate: 'GPU' | 'CPU' | null;
+  rustWasm?: boolean;
+  has3DWorld?: boolean;
   isSimulation?: boolean;
 }
 
 /**
  * Draws the live skeleton overlay, fault highlights, joint degree labels,
  * and optional technical debug telemetry HUD onto the overlay canvas.
- * Zero neon, zero glow, zero gradients.
+ * Projects landmarks using exact object-fit: cover coordinates so the skeleton
+ * locks pixel-accurately onto the video feed on portrait Android screens.
  */
 export function renderPoseOverlay(opts: OverlayRenderOptions): void {
   const { ctx, width, height, landmarks, analysis, mirrorX, debugEnabled } = opts;
@@ -27,7 +32,6 @@ export function renderPoseOverlay(opts: OverlayRenderOptions): void {
   if (opts.isSimulation) {
     ctx.fillStyle = '#101214';
     ctx.fillRect(0, 0, width, height);
-    // Floor reference line for simulated frames
     ctx.strokeStyle = '#282D34';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -36,21 +40,36 @@ export function renderPoseOverlay(opts: OverlayRenderOptions): void {
     ctx.stroke();
   }
 
+  // Exact object-fit: cover projection from video space -> canvas viewport
+  const vw = opts.videoWidth && opts.videoWidth > 0 ? opts.videoWidth : width;
+  const vh = opts.videoHeight && opts.videoHeight > 0 ? opts.videoHeight : height;
+  const coverScale = Math.max(width / vw, height / vh);
+  const drawW = vw * coverScale;
+  const drawH = vh * coverScale;
+  const cropOffsetX = (width - drawW) * 0.5;
+  const cropOffsetY = (height - drawH) * 0.5;
+
   if (landmarks && landmarks.length >= 33) {
     const highlighted = new Set(analysis?.highlightedJoints ?? []);
-    const hasFault = (analysis?.activeFaults.length ?? 0) > 0 || (analysis?.lastRepEvent?.counted === false && highlighted.size > 0);
+    const hasFault =
+      (analysis?.activeFaults.length ?? 0) > 0 ||
+      (analysis?.lastRepEvent?.counted === false && highlighted.size > 0);
 
     const toCanvas = (idx: number) => {
       const lm = landmarks[idx];
       if (!lm) return null;
       const nx = mirrorX ? 1 - lm.x : lm.x;
+      if (opts.isSimulation) {
+        const side = Math.min(width, height) * 0.92;
+        return {
+          x: (width - side) * 0.5 + nx * side,
+          y: (height - side) * 0.5 + lm.y * side,
+          vis: lm.visibility ?? 1,
+        };
+      }
       return {
-        x: opts.isSimulation
-          ? (width - Math.min(width, height) * 0.92) * 0.5 + nx * Math.min(width, height) * 0.92
-          : nx * width,
-        y: opts.isSimulation
-          ? (height - Math.min(width, height) * 0.92) * 0.5 + lm.y * Math.min(width, height) * 0.92
-          : lm.y * height,
+        x: cropOffsetX + nx * drawW,
+        y: cropOffsetY + lm.y * drawH,
         vis: lm.visibility ?? 1,
       };
     };
@@ -60,7 +79,7 @@ export function renderPoseOverlay(opts: OverlayRenderOptions): void {
       const pa = toCanvas(a);
       const pb = toCanvas(b);
       if (!pa || !pb) continue;
-      const lowVis = pa.vis < 0.6 || pb.vis < 0.6;
+      const lowVis = pa.vis < 0.45 || pb.vis < 0.45;
       const faultBone = hasFault && (highlighted.has(a) || highlighted.has(b));
 
       ctx.save();
@@ -103,7 +122,7 @@ export function renderPoseOverlay(opts: OverlayRenderOptions): void {
       const p = toCanvas(idx);
       if (!p) continue;
       const isFault = highlighted.has(idx);
-      ctx.fillStyle = isFault ? '#DC2626' : p.vis < 0.6 ? '#9AA1AC' : '#FFFFFF';
+      ctx.fillStyle = isFault ? '#DC2626' : p.vis < 0.45 ? '#9AA1AC' : '#FFFFFF';
       ctx.strokeStyle = '#101214';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
@@ -144,8 +163,9 @@ export function renderPoseOverlay(opts: OverlayRenderOptions): void {
 
   if (debugEnabled) {
     const lines: string[] = [
+      `MODEL: FULL (${opts.has3DWorld ? '3D' : '2D'}) | WASM: ${opts.rustWasm ? 'RUST' : 'JS'}`,
       `MODE: ${opts.isSimulation ? 'SIMULATION' : 'CAMERA'} | DEG: ${opts.delegate ?? 'N/A'}`,
-      `FPS: ${opts.fps.toFixed(1)} | INF: ${opts.inferenceMs.toFixed(1)}ms`,
+      `FPS: ${opts.fps.toFixed(1)} | INF: ${opts.inferenceMs.toFixed(1)}ms | VID: ${vw}x${vh}`,
     ];
     if (analysis) {
       lines.push(`PHASE: ${analysis.phase} | SIDE: ${analysis.detectedSide.toUpperCase()}`);

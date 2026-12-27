@@ -1,7 +1,9 @@
 import { LM, SIDE_CHAINS } from '../landmarks';
 import {
+  angleBetween3D,
   angleBetweenPoints,
   angleFromHorizontal,
+  angleFromHorizontal3D,
   pickBetterSide,
   PoseSmoother,
   signedVerticalDeviationFromLine,
@@ -32,7 +34,7 @@ import { buildPushupPose, repWave } from './syntheticPoses';
 export class PushupAnalyzer implements ExerciseAnalyzer {
   readonly id = 'pushup' as const;
   private readonly smoother = new PoseSmoother(1.3, 0.04, 1.0);
-  private readonly occlusion = new OcclusionGate(180);
+  private readonly occlusion = new OcclusionGate(220);
 
   private phase: RepPhase = 'SETUP';
   private validReps = 0;
@@ -67,6 +69,7 @@ export class PushupAnalyzer implements ExerciseAnalyzer {
     timestampMs: number,
     frameWidth: number,
     frameHeight: number,
+    worldLandmarks?: ReadonlyArray<NormalizedLandmark> | null,
   ): FrameAnalysis {
     if (!rawLandmarks || rawLandmarks.length < 33) {
       this.occlusion.update(false, timestampMs);
@@ -85,7 +88,7 @@ export class PushupAnalyzer implements ExerciseAnalyzer {
       [LM.LEFT_SHOULDER, LM.LEFT_ELBOW, LM.LEFT_WRIST, LM.LEFT_HIP, LM.LEFT_ANKLE],
       [LM.RIGHT_SHOULDER, LM.RIGHT_ELBOW, LM.RIGHT_WRIST, LM.RIGHT_HIP, LM.RIGHT_ANKLE],
     );
-    const isVisible = best.minVis >= 0.58 && best.allInBounds;
+    const isVisible = best.minVis >= 0.45 && best.allInBounds;
 
     if (this.occlusion.update(isVisible, timestampMs)) {
       this.phase = 'SETUP';
@@ -127,9 +130,16 @@ export class PushupAnalyzer implements ExerciseAnalyzer {
     const hip = pts[c.hip]!;
     const ankle = pts[c.ankle]!;
 
-    const elbowAngle = angleBetweenPoints(shoulder, elbow, wrist);
-    const plankAngle = angleBetweenPoints(shoulder, hip, ankle);
-    const bodyTilt = angleFromHorizontal(shoulder, ankle);
+    const hasWorld = Boolean(worldLandmarks && worldLandmarks.length >= 33);
+    const elbowAngle = hasWorld
+      ? angleBetween3D(worldLandmarks![c.shoulder]!, worldLandmarks![c.elbow]!, worldLandmarks![c.wrist]!)
+      : angleBetweenPoints(shoulder, elbow, wrist);
+    const plankAngle = hasWorld
+      ? angleBetween3D(worldLandmarks![c.shoulder]!, worldLandmarks![c.hip]!, worldLandmarks![c.ankle]!)
+      : angleBetweenPoints(shoulder, hip, ankle);
+    const bodyTilt = hasWorld
+      ? angleFromHorizontal3D(worldLandmarks![c.shoulder]!, worldLandmarks![c.ankle]!)
+      : angleFromHorizontal(shoulder, ankle);
     // Positive = hip hangs BELOW shoulder-ankle line (sag); negative = pike above line
     const hipOffsetPx = signedVerticalDeviationFromLine(hip, shoulder, ankle);
     const inHorizontalPlane = bodyTilt <= 45;

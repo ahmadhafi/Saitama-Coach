@@ -1,7 +1,9 @@
 import { LM, SIDE_CHAINS } from '../landmarks';
 import {
+  angleBetween3D,
   angleBetweenPoints,
   angleFromHorizontal,
+  angleFromHorizontal3D,
   distance2D,
   pickBetterSide,
   PoseSmoother,
@@ -32,7 +34,7 @@ import { buildSitupPose, repWave } from './syntheticPoses';
 export class SitupAnalyzer implements ExerciseAnalyzer {
   readonly id = 'situp' as const;
   private readonly smoother = new PoseSmoother(1.3, 0.04, 1.0);
-  private readonly occlusion = new OcclusionGate(180);
+  private readonly occlusion = new OcclusionGate(220);
 
   private phase: RepPhase = 'SETUP';
   private validReps = 0;
@@ -71,6 +73,7 @@ export class SitupAnalyzer implements ExerciseAnalyzer {
     timestampMs: number,
     frameWidth: number,
     frameHeight: number,
+    worldLandmarks?: ReadonlyArray<NormalizedLandmark> | null,
   ): FrameAnalysis {
     if (!rawLandmarks || rawLandmarks.length < 33) {
       this.occlusion.update(false, timestampMs);
@@ -89,7 +92,7 @@ export class SitupAnalyzer implements ExerciseAnalyzer {
       [LM.LEFT_SHOULDER, LM.LEFT_HIP, LM.LEFT_KNEE, LM.LEFT_ANKLE],
       [LM.RIGHT_SHOULDER, LM.RIGHT_HIP, LM.RIGHT_KNEE, LM.RIGHT_ANKLE],
     );
-    const isVisible = best.minVis >= 0.58 && best.allInBounds;
+    const isVisible = best.minVis >= 0.45 && best.allInBounds;
 
     if (this.occlusion.update(isVisible, timestampMs)) {
       this.phase = 'SETUP';
@@ -130,8 +133,13 @@ export class SitupAnalyzer implements ExerciseAnalyzer {
     const knee = pts[c.knee]!;
     const ankle = pts[c.ankle]!;
 
-    const torsoTilt = angleFromHorizontal(hip, shoulder); // 0 = flat supine, 90 = upright
-    const hipAngle = angleBetweenPoints(shoulder, hip, knee);
+    const hasWorld = Boolean(worldLandmarks && worldLandmarks.length >= 33);
+    const torsoTilt = hasWorld
+      ? angleFromHorizontal3D(worldLandmarks![c.hip]!, worldLandmarks![c.shoulder]!)
+      : angleFromHorizontal(hip, shoulder); // 0 = flat supine, 90 = upright
+    const hipAngle = hasWorld
+      ? angleBetween3D(worldLandmarks![c.shoulder]!, worldLandmarks![c.hip]!, worldLandmarks![c.knee]!)
+      : angleBetweenPoints(shoulder, hip, knee);
     const currentLegLen = Math.max(distance2D(hip, knee) + distance2D(knee, ankle), 1);
     const footLiftNorm =
       this.baselineAnkleY !== null && this.legLengthPx

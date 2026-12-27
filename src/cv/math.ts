@@ -1,3 +1,9 @@
+import {
+  rustAngle2D,
+  rustAngle3D,
+  rustAngleFromHorizontal3D,
+  rustAngleFromVertical3D,
+} from './rustWasm';
 import type { NormalizedLandmark, Point2D } from './types';
 
 export function clamp(val: number, min: number, max: number): number {
@@ -33,9 +39,11 @@ export function distance2D(a: Point2D, b: Point2D): number {
 
 /**
  * Returns interior angle at vertex b in degrees [0, 180].
- * Returns 180 for degenerate zero-length segments to avoid NaN propagation.
+ * Accelerated by Rust WASM when loaded; falls back to identical TS math.
  */
 export function angleBetweenPoints(a: Point2D, b: Point2D, c: Point2D): number {
+  const wasm = rustAngle2D(a.x, a.y, b.x, b.y, c.x, c.y);
+  if (wasm !== null) return wasm;
   const v1x = a.x - b.x;
   const v1y = a.y - b.y;
   const v2x = c.x - b.x;
@@ -44,6 +52,33 @@ export function angleBetweenPoints(a: Point2D, b: Point2D, c: Point2D): number {
   const mag2 = Math.hypot(v2x, v2y);
   if (mag1 < 1e-6 || mag2 < 1e-6) return 180;
   const cos = clamp((v1x * v2x + v1y * v2y) / (mag1 * mag2), -1, 1);
+  return (Math.acos(cos) * 180) / Math.PI;
+}
+
+/**
+ * True 3D interior joint angle at vertex b in degrees [0, 180] using MediaPipe worldLandmarks (meters).
+ * Eliminates perspective foreshortening when standing at 30-45 deg angles to the phone.
+ */
+export function angleBetween3D(
+  a: NormalizedLandmark,
+  b: NormalizedLandmark,
+  c: NormalizedLandmark,
+): number {
+  const az = a.z ?? 0;
+  const bz = b.z ?? 0;
+  const cz = c.z ?? 0;
+  const wasm = rustAngle3D(a.x, a.y, az, b.x, b.y, bz, c.x, c.y, cz);
+  if (wasm !== null) return wasm;
+  const v1x = a.x - b.x;
+  const v1y = a.y - b.y;
+  const v1z = az - bz;
+  const v2x = c.x - b.x;
+  const v2y = c.y - b.y;
+  const v2z = cz - bz;
+  const mag1 = Math.hypot(v1x, v1y, v1z);
+  const mag2 = Math.hypot(v2x, v2y, v2z);
+  if (mag1 < 1e-6 || mag2 < 1e-6) return 180;
+  const cos = clamp((v1x * v2x + v1y * v2y + v1z * v2z) / (mag1 * mag2), -1, 1);
   return (Math.acos(cos) * 180) / Math.PI;
 }
 
@@ -61,6 +96,26 @@ export function angleFromVertical(upper: Point2D, lower: Point2D): number {
 }
 
 /**
+ * True 3D unsigned inclination from vertical (0, -1, 0) in degrees [0, 180].
+ */
+export function angleFromVertical3D(
+  upper: NormalizedLandmark,
+  lower: NormalizedLandmark,
+): number {
+  const uz = upper.z ?? 0;
+  const lz = lower.z ?? 0;
+  const wasm = rustAngleFromVertical3D(upper.x, upper.y, uz, lower.x, lower.y, lz);
+  if (wasm !== null) return wasm;
+  const dx = upper.x - lower.x;
+  const dy = upper.y - lower.y;
+  const dz = uz - lz;
+  const mag = Math.hypot(dx, dy, dz);
+  if (mag < 1e-6) return 0;
+  const cos = clamp(-dy / mag, -1, 1);
+  return (Math.acos(cos) * 180) / Math.PI;
+}
+
+/**
  * Returns acute inclination in degrees [0, 90] between segment (a -> b) and horizontal axis.
  */
 export function angleFromHorizontal(a: Point2D, b: Point2D): number {
@@ -68,6 +123,23 @@ export function angleFromHorizontal(a: Point2D, b: Point2D): number {
   const dy = Math.abs(b.y - a.y);
   if (dx < 1e-6 && dy < 1e-6) return 0;
   return (Math.atan2(dy, dx) * 180) / Math.PI;
+}
+
+/**
+ * True 3D acute inclination relative to horizontal XZ plane in degrees [0, 90].
+ */
+export function angleFromHorizontal3D(
+  a: NormalizedLandmark,
+  b: NormalizedLandmark,
+): number {
+  const az = a.z ?? 0;
+  const bz = b.z ?? 0;
+  const wasm = rustAngleFromHorizontal3D(a.x, a.y, az, b.x, b.y, bz);
+  if (wasm !== null) return wasm;
+  const horiz = Math.hypot(b.x - a.x, bz - az);
+  const dy = Math.abs(b.y - a.y);
+  if (horiz < 1e-6 && dy < 1e-6) return 0;
+  return (Math.atan2(dy, horiz) * 180) / Math.PI;
 }
 
 /**
@@ -223,7 +295,7 @@ export class PoseSmoother {
   }
 }
 
-export function isInsideFrame(lm: NormalizedLandmark, margin = 0.02): boolean {
+export function isInsideFrame(lm: NormalizedLandmark, margin = -0.02): boolean {
   return (
     lm.x >= margin &&
     lm.x <= 1 - margin &&

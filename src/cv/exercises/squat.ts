@@ -1,7 +1,9 @@
 import { LM, SIDE_CHAINS } from '../landmarks';
 import {
+  angleBetween3D,
   angleBetweenPoints,
   angleFromVertical,
+  angleFromVertical3D,
   distance2D,
   pickBetterSide,
   PoseSmoother,
@@ -39,7 +41,7 @@ export class SquatAnalyzer implements ExerciseAnalyzer {
   private readonly isGoblet: boolean;
   private readonly maxTrunkLean: number;
   private readonly smoother = new PoseSmoother(1.3, 0.04, 1.0);
-  private readonly occlusion = new OcclusionGate(180);
+  private readonly occlusion = new OcclusionGate(220);
 
   private phase: RepPhase = 'SETUP';
   private validReps = 0;
@@ -84,6 +86,7 @@ export class SquatAnalyzer implements ExerciseAnalyzer {
     timestampMs: number,
     frameWidth: number,
     frameHeight: number,
+    worldLandmarks?: ReadonlyArray<NormalizedLandmark> | null,
   ): FrameAnalysis {
     const label = 'KNEE';
     if (!rawLandmarks || rawLandmarks.length < 33) {
@@ -98,15 +101,16 @@ export class SquatAnalyzer implements ExerciseAnalyzer {
       });
     }
 
+    // Heel is excluded from occlusion gate so dark shoes near the floor don't trigger false pauses
     const leftIdx = this.isGoblet
-      ? [LM.LEFT_SHOULDER, LM.LEFT_WRIST, LM.LEFT_HIP, LM.LEFT_KNEE, LM.LEFT_ANKLE, LM.LEFT_HEEL]
-      : [LM.LEFT_SHOULDER, LM.LEFT_HIP, LM.LEFT_KNEE, LM.LEFT_ANKLE, LM.LEFT_HEEL];
+      ? [LM.LEFT_SHOULDER, LM.LEFT_WRIST, LM.LEFT_HIP, LM.LEFT_KNEE, LM.LEFT_ANKLE]
+      : [LM.LEFT_SHOULDER, LM.LEFT_HIP, LM.LEFT_KNEE, LM.LEFT_ANKLE];
     const rightIdx = this.isGoblet
-      ? [LM.RIGHT_SHOULDER, LM.RIGHT_WRIST, LM.RIGHT_HIP, LM.RIGHT_KNEE, LM.RIGHT_ANKLE, LM.RIGHT_HEEL]
-      : [LM.RIGHT_SHOULDER, LM.RIGHT_HIP, LM.RIGHT_KNEE, LM.RIGHT_ANKLE, LM.RIGHT_HEEL];
+      ? [LM.RIGHT_SHOULDER, LM.RIGHT_WRIST, LM.RIGHT_HIP, LM.RIGHT_KNEE, LM.RIGHT_ANKLE]
+      : [LM.RIGHT_SHOULDER, LM.RIGHT_HIP, LM.RIGHT_KNEE, LM.RIGHT_ANKLE];
 
     const best = pickBetterSide(rawLandmarks, leftIdx, rightIdx);
-    const isVisible = best.minVis >= 0.6 && best.allInBounds;
+    const isVisible = best.minVis >= 0.45 && best.allInBounds;
 
     if (this.occlusion.update(isVisible, timestampMs)) {
       // Discard corrupted partial rep but keep valid/rejected rep totals
@@ -152,9 +156,17 @@ export class SquatAnalyzer implements ExerciseAnalyzer {
     const heel = pts[c.heel]!;
     const wrist = pts[c.wrist]!;
 
-    const kneeAngle = angleBetweenPoints(hip, knee, ankle);
-    const hipAngle = angleBetweenPoints(shoulder, hip, knee);
-    const trunkLean = angleFromVertical(shoulder, hip);
+    // Use true 3D metric worldLandmarks (via Rust WASM) when available to eliminate perspective distortion
+    const hasWorld = Boolean(worldLandmarks && worldLandmarks.length >= 33);
+    const kneeAngle = hasWorld
+      ? angleBetween3D(worldLandmarks![c.hip]!, worldLandmarks![c.knee]!, worldLandmarks![c.ankle]!)
+      : angleBetweenPoints(hip, knee, ankle);
+    const hipAngle = hasWorld
+      ? angleBetween3D(worldLandmarks![c.shoulder]!, worldLandmarks![c.hip]!, worldLandmarks![c.knee]!)
+      : angleBetweenPoints(shoulder, hip, knee);
+    const trunkLean = hasWorld
+      ? angleFromVertical3D(worldLandmarks![c.shoulder]!, worldLandmarks![c.hip]!)
+      : angleFromVertical(shoulder, hip);
 
     const femurLen = Math.max(distance2D(hip, knee), 1);
     const tibiaLen = Math.max(distance2D(knee, ankle), 1);
@@ -169,20 +181,21 @@ export class SquatAnalyzer implements ExerciseAnalyzer {
     const lAnkle = pts[LM.LEFT_ANKLE]!;
     const rAnkle = pts[LM.RIGHT_ANKLE]!;
     const bothLegsVis =
-      lKnee.visibility >= 0.7 &&
-      rKnee.visibility >= 0.7 &&
-      lAnkle.visibility >= 0.7 &&
-      rAnkle.visibility >= 0.7;
+      lKnee.visibility >= 0.65 &&
+      rKnee.visibility >= 0.65 &&
+      lAnkle.visibility >= 0.65 &&
+      rAnkle.visibility >= 0.65;
     const hipSpan = Math.abs(lHip.x - rHip.x);
     const isObliqueOrFront = bothLegsVis && hipSpan / torsoLen >= 0.28;
     const ankleSpan = Math.abs(lAnkle.x - rAnkle.x);
     const kneeSpan = Math.abs(lKnee.x - rKnee.x);
 
     const hipDepthMargin = hip.y - (knee.y - 0.02 * femurLen);
-    const depthReachedNow = kneeAngle <= 98 || hipDepthMargin >= 0;
+    const depthReachedNow = kneeAngle <= 100 || hipDepthMargin >= 0;
 
+    const heelReliable = heel.visibility >= 0.55;
     const heelLiftNorm =
-      this.baselineHeelY !== null && this.legLengthPx
+      heelReliable && this.baselineHeelY !== null && this.legLengthPx
         ? (this.baselineHeelY - heel.y) / this.legLengthPx
         : 0;
     const bellDistNorm = distance2D(wrist, shoulder) / torsoLen;
@@ -196,7 +209,7 @@ export class SquatAnalyzer implements ExerciseAnalyzer {
       ? 'Keep dumbbell locked at chest'
       : 'Stand tall, then squat to knee level';
 
-    const standingNow = kneeAngle >= 162 && hipAngle >= 156 && trunkLean <= 24;
+    const standingNow = kneeAngle >= 155 && hipAngle >= 150 && trunkLean <= 28;
 
     if (this.phase === 'SETUP' || this.phase === 'PAUSED_OCCLUDED') {
       if (standingNow) {
@@ -204,14 +217,16 @@ export class SquatAnalyzer implements ExerciseAnalyzer {
           this.setupStableSinceMs = timestampMs;
         }
         // Calibrate heel baseline & leg length while standing still
-        this.baselineHeelY =
-          this.baselineHeelY === null ? heel.y : this.baselineHeelY * 0.7 + heel.y * 0.3;
+        if (heelReliable) {
+          this.baselineHeelY =
+            this.baselineHeelY === null ? heel.y : this.baselineHeelY * 0.7 + heel.y * 0.3;
+        }
         this.legLengthPx =
           this.legLengthPx === null
             ? currentLegLen
             : this.legLengthPx * 0.7 + currentLegLen * 0.3;
 
-        if (timestampMs - this.setupStableSinceMs >= 450) {
+        if (timestampMs - this.setupStableSinceMs >= 350) {
           this.phase = 'LOCKOUT';
           cueBanner = 'READY — BEGIN SQUAT';
           subCue = this.isGoblet ? 'Elbows in, chest upright' : 'Full depth required to count';
@@ -227,7 +242,7 @@ export class SquatAnalyzer implements ExerciseAnalyzer {
       } else {
         this.setupStableSinceMs = null;
         cueBanner = 'STAND TALL TO START';
-        subCue = `Knee ${Math.round(kneeAngle)} deg (need 162+)`;
+        subCue = `Knee ${Math.round(kneeAngle)} deg (need 155+)`;
       }
     } else {
       // Check form faults whenever descending/deep/ascending

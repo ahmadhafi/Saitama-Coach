@@ -9,10 +9,10 @@ const rootDir = path.resolve(__dirname, '..');
 const wasmSrcDir = path.join(rootDir, 'node_modules', '@mediapipe', 'tasks-vision', 'wasm');
 const wasmDestDir = path.join(rootDir, 'public', 'mediapipe', 'wasm');
 const modelDestDir = path.join(rootDir, 'public', 'mediapipe', 'models');
-const modelFile = path.join(modelDestDir, 'pose_landmarker_lite.task');
+const modelFile = path.join(modelDestDir, 'pose_landmarker_full.task');
 const MODEL_URL =
-  'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
-const MIN_MODEL_BYTES = 5_000_000;
+  'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task';
+const MIN_MODEL_BYTES = 8_500_000;
 
 function ensureDir(dir) {
   fs.mkdirSync(dir, { recursive: true });
@@ -43,18 +43,23 @@ function copyWasmFiles() {
 
 async function downloadModelIfMissing() {
   ensureDir(modelDestDir);
+  // Remove older lite model if present so dist/ only ships full
+  const oldLite = path.join(modelDestDir, 'pose_landmarker_lite.task');
+  if (fs.existsSync(oldLite)) {
+    fs.unlinkSync(oldLite);
+  }
   if (fs.existsSync(modelFile)) {
     const stat = fs.statSync(modelFile);
     if (stat.size >= MIN_MODEL_BYTES) {
       console.log(
-        `[setup-mediapipe] Pose model already cached (${(stat.size / 1_048_576).toFixed(2)} MB)`,
+        `[setup-mediapipe] Pose Full model already cached (${(stat.size / 1_048_576).toFixed(2)} MB)`,
       );
       return;
     }
     fs.unlinkSync(modelFile);
   }
 
-  console.log(`[setup-mediapipe] Downloading pose_landmarker_lite.task ...`);
+  console.log(`[setup-mediapipe] Downloading pose_landmarker_full.task ...`);
   const response = await fetch(MODEL_URL);
   if (!response.ok) {
     throw new Error(`Failed to download pose model: HTTP ${response.status} ${response.statusText}`);
@@ -68,7 +73,7 @@ async function downloadModelIfMissing() {
   fs.writeFileSync(tmpFile, buffer);
   fs.renameSync(tmpFile, modelFile);
   console.log(
-    `[setup-mediapipe] Saved pose_landmarker_lite.task (${(buffer.byteLength / 1_048_576).toFixed(2)} MB)`,
+    `[setup-mediapipe] Saved pose_landmarker_full.task (${(buffer.byteLength / 1_048_576).toFixed(2)} MB)`,
   );
 }
 

@@ -1,0 +1,15 @@
+[package]
+name = "pose_biomechanics"
+version = "0.1.0"
+edition = "2021"
+description = "Zero-dependency Rust WebAssembly 3D biomechanics and One-Euro filter engine for Saitama Project"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

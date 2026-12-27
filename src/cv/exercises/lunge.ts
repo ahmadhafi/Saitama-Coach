@@ -1,7 +1,9 @@
 import { LM, SIDE_CHAINS } from '../landmarks';
 import {
+  angleBetween3D,
   angleBetweenPoints,
   angleFromVertical,
+  angleFromVertical3D,
   chainVisibility,
   distance2D,
   pickBetterSide,
@@ -33,7 +35,7 @@ import { buildLungePose, repWave } from './syntheticPoses';
 export class ReverseLungeAnalyzer implements ExerciseAnalyzer {
   readonly id = 'reverse_lunge' as const;
   private readonly smoother = new PoseSmoother(1.3, 0.04, 1.0);
-  private readonly occlusion = new OcclusionGate(180);
+  private readonly occlusion = new OcclusionGate(220);
 
   private phase: RepPhase = 'SETUP';
   private leftReps = 0;
@@ -79,6 +81,7 @@ export class ReverseLungeAnalyzer implements ExerciseAnalyzer {
     timestampMs: number,
     frameWidth: number,
     frameHeight: number,
+    worldLandmarks?: ReadonlyArray<NormalizedLandmark> | null,
   ): FrameAnalysis {
     const validTotal = this.leftReps + this.rightReps;
     const rejectedTotal = this._rejectedCount;
@@ -106,7 +109,7 @@ export class ReverseLungeAnalyzer implements ExerciseAnalyzer {
     ];
     const vis = chainVisibility(rawLandmarks, req);
     const shBest = pickBetterSide(rawLandmarks, [LM.LEFT_SHOULDER], [LM.RIGHT_SHOULDER]);
-    const isVisible = vis.minVis >= 0.55 && vis.allInBounds && shBest.minVis >= 0.55;
+    const isVisible = vis.minVis >= 0.45 && vis.allInBounds && shBest.minVis >= 0.45;
 
     if (this.occlusion.update(isVisible, timestampMs)) {
       this.phase = 'SETUP';
@@ -157,9 +160,19 @@ export class ReverseLungeAnalyzer implements ExerciseAnalyzer {
     const rAnkle = pts[LM.RIGHT_ANKLE]!;
     const rHeel = pts[LM.RIGHT_HEEL]!;
 
-    const lKneeAngle = angleBetweenPoints(lHip, lKnee, lAnkle);
-    const rKneeAngle = angleBetweenPoints(rHip, rKnee, rAnkle);
-    const trunkLean = angleFromVertical(shoulder, hipMid);
+    const hasWorld = Boolean(worldLandmarks && worldLandmarks.length >= 33);
+    const lKneeAngle = hasWorld
+      ? angleBetween3D(worldLandmarks![LM.LEFT_HIP]!, worldLandmarks![LM.LEFT_KNEE]!, worldLandmarks![LM.LEFT_ANKLE]!)
+      : angleBetweenPoints(lHip, lKnee, lAnkle);
+    const rKneeAngle = hasWorld
+      ? angleBetween3D(worldLandmarks![LM.RIGHT_HIP]!, worldLandmarks![LM.RIGHT_KNEE]!, worldLandmarks![LM.RIGHT_ANKLE]!)
+      : angleBetweenPoints(rHip, rKnee, rAnkle);
+    const trunkLean = hasWorld
+      ? angleFromVertical3D(
+          worldLandmarks![SIDE_CHAINS[shBest.side].shoulder]!,
+          worldLandmarks![SIDE_CHAINS[shBest.side].hip]!,
+        )
+      : angleFromVertical(shoulder, hipMid);
     const currentLegLen = Math.max(distance2D(lHip, lKnee) + distance2D(lKnee, lAnkle), 1);
     const ankleSplit = Math.abs(lAnkle.x - rAnkle.x);
     const splitRatio = this.legLengthPx ? ankleSplit / this.legLengthPx : 0;

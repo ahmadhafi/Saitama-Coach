@@ -1,7 +1,9 @@
 import { LM, SIDE_CHAINS } from '../landmarks';
 import {
+  angleBetween3D,
   angleBetweenPoints,
   angleFromVertical,
+  angleFromVertical3D,
   distance2D,
   pickBetterSide,
   pointToSegmentHorizontalGap,
@@ -33,7 +35,7 @@ import { buildRdlPose, repWave } from './syntheticPoses';
 export class RdlAnalyzer implements ExerciseAnalyzer {
   readonly id = 'rdl' as const;
   private readonly smoother = new PoseSmoother(1.3, 0.04, 1.0);
-  private readonly occlusion = new OcclusionGate(180);
+  private readonly occlusion = new OcclusionGate(220);
 
   private phase: RepPhase = 'SETUP';
   private validReps = 0;
@@ -70,6 +72,7 @@ export class RdlAnalyzer implements ExerciseAnalyzer {
     timestampMs: number,
     frameWidth: number,
     frameHeight: number,
+    worldLandmarks?: ReadonlyArray<NormalizedLandmark> | null,
   ): FrameAnalysis {
     if (!rawLandmarks || rawLandmarks.length < 33) {
       this.occlusion.update(false, timestampMs);
@@ -88,7 +91,7 @@ export class RdlAnalyzer implements ExerciseAnalyzer {
       [LM.LEFT_SHOULDER, LM.LEFT_WRIST, LM.LEFT_HIP, LM.LEFT_KNEE, LM.LEFT_ANKLE],
       [LM.RIGHT_SHOULDER, LM.RIGHT_WRIST, LM.RIGHT_HIP, LM.RIGHT_KNEE, LM.RIGHT_ANKLE],
     );
-    const isVisible = best.minVis >= 0.58 && best.allInBounds;
+    const isVisible = best.minVis >= 0.45 && best.allInBounds;
 
     if (this.occlusion.update(isVisible, timestampMs)) {
       this.phase = 'SETUP';
@@ -130,9 +133,16 @@ export class RdlAnalyzer implements ExerciseAnalyzer {
     const knee = pts[c.knee]!;
     const ankle = pts[c.ankle]!;
 
-    const hipAngle = angleBetweenPoints(shoulder, hip, knee);
-    const kneeAngle = angleBetweenPoints(hip, knee, ankle);
-    const trunkLean = angleFromVertical(shoulder, hip);
+    const hasWorld = Boolean(worldLandmarks && worldLandmarks.length >= 33);
+    const hipAngle = hasWorld
+      ? angleBetween3D(worldLandmarks![c.shoulder]!, worldLandmarks![c.hip]!, worldLandmarks![c.knee]!)
+      : angleBetweenPoints(shoulder, hip, knee);
+    const kneeAngle = hasWorld
+      ? angleBetween3D(worldLandmarks![c.hip]!, worldLandmarks![c.knee]!, worldLandmarks![c.ankle]!)
+      : angleBetweenPoints(hip, knee, ankle);
+    const trunkLean = hasWorld
+      ? angleFromVertical3D(worldLandmarks![c.shoulder]!, worldLandmarks![c.hip]!)
+      : angleFromVertical(shoulder, hip);
     const torsoLen = Math.max(distance2D(shoulder, hip), 1);
     const tibiaLen = Math.max(distance2D(knee, ankle), 1);
 

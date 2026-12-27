@@ -1,4 +1,4 @@
-const CACHE_NAME = 'saitama-project-v1';
+const CACHE_NAME = 'saitama-project-v2';
 
 const APP_SHELL = [
   './',
@@ -6,7 +6,8 @@ const APP_SHELL = [
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',
-  './mediapipe/models/pose_landmarker_lite.task',
+  './wasm/pose_biomechanics.wasm',
+  './mediapipe/models/pose_landmarker_full.task',
   './mediapipe/wasm/vision_wasm_internal.js',
   './mediapipe/wasm/vision_wasm_internal.wasm',
   './mediapipe/wasm/vision_wasm_module_internal.js',
