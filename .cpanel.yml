@@ -1,0 +1,14 @@
+---
+deployment:
+  tasks:
+    - export DEPLOYPATH=/home/coachsai/public_html/
+    - /bin/mkdir -p $DEPLOYPATH
+    - /bin/rm -rf ${DEPLOYPATH}assets ${DEPLOYPATH}mediapipe/models ${DEPLOYPATH}wasm
+    - /bin/cp -f dist/.htaccess $DEPLOYPATH
+    - /bin/cp -f dist/index.html $DEPLOYPATH
+    - /bin/cp -f dist/manifest.webmanifest $DEPLOYPATH
+    - /bin/cp -f dist/sw.js $DEPLOYPATH
+    - /bin/cp -Rf dist/assets $DEPLOYPATH
+    - /bin/cp -Rf dist/icons $DEPLOYPATH
+    - /bin/cp -Rf dist/mediapipe $DEPLOYPATH
+    - /bin/cp -Rf dist/wasm $DEPLOYPATH

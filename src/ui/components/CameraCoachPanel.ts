@@ -216,6 +216,7 @@ export class CameraCoachPanel {
       this.mode = 'active';
       this.opts.voiceCoach.resetCooldowns();
       this.render();
+      window.scrollTo({ top: 0 });
     });
 
     this.opts.container.querySelector('#btn-demo-manual')?.addEventListener('click', () => {
@@ -281,17 +282,17 @@ export class CameraCoachPanel {
 
     this.opts.container.innerHTML = `
       <div class="stack">
-        <div class="row-between">
-          <div>
-            <div class="kicker">Active Camera Set — ${s.name}</div>
+        <div class="stack-sm">
+          <div class="row-between">
+            <div class="kicker" style="margin:0">${s.name}</div>
             <div id="cam-status-line" class="small muted">${this.cameraStatusText}</div>
           </div>
-          <div class="row">
-            <button id="btn-toggle-demo" class="btn btn-sm">Watch Demo</button>
-            <button id="btn-toggle-guide" class="btn btn-sm ${this.guideEnabled ? 'btn-active' : ''}">Guide: ${this.guideEnabled ? 'On' : 'Off'}</button>
-            <button id="btn-toggle-debug" class="btn btn-sm ${this.debugEnabled ? 'btn-active' : ''}">Debug: ${this.debugEnabled ? 'On' : 'Off'}</button>
-            <button id="btn-toggle-voice" class="btn btn-sm ${this.opts.voiceCoach.isEnabled() ? 'btn-active' : ''}">Voice: ${this.opts.voiceCoach.isEnabled() ? 'On' : 'Off'}</button>
+          <div class="scroll-strip">
             <button id="btn-flip-cam" class="btn btn-sm">Flip Camera</button>
+            <button id="btn-toggle-guide" class="btn btn-sm ${this.guideEnabled ? 'btn-active' : ''}">Guide: ${this.guideEnabled ? 'On' : 'Off'}</button>
+            <button id="btn-toggle-voice" class="btn btn-sm ${this.opts.voiceCoach.isEnabled() ? 'btn-active' : ''}">Voice: ${this.opts.voiceCoach.isEnabled() ? 'On' : 'Off'}</button>
+            <button id="btn-toggle-debug" class="btn btn-sm ${this.debugEnabled ? 'btn-active' : ''}">Debug: ${this.debugEnabled ? 'On' : 'Off'}</button>
+            <button id="btn-toggle-demo" class="btn btn-sm">Watch Demo</button>
           </div>
         </div>
 
@@ -305,6 +306,11 @@ export class CameraCoachPanel {
               <div id="guide-pip-wrap" class="guide-pip" style="${this.guideEnabled ? '' : 'display:none'}">
                 <canvas id="guide-pip-canvas" width="126" height="142"></canvas>
               </div>
+            </div>
+
+            <div class="row">
+              <button id="btn-finish-set" class="btn btn-primary" style="flex:1">Save Set</button>
+              <button id="btn-switch-manual" class="btn">Log Manually</button>
             </div>
 
             <div id="debug-sim-panel" class="panel-alt stack-sm" style="${this.debugEnabled ? '' : 'display:none'}">
@@ -321,18 +327,23 @@ export class CameraCoachPanel {
                   .join('')}
                 <button id="btn-sim-reset" class="btn btn-sm">Reset Reps</button>
               </div>
-              <div class="small muted">Use this on laptop/desktop or to verify strict rep counting vs rejection before standing in front of the camera.</div>
             </div>
           </div>
 
-          <div class="stack-sm">
+          <div class="stack-sm coach-readout-col">
             <div id="rep-readout-card" class="rep-readout-card">
-              <div class="kicker">VALID REPS</div>
-              <div id="rep-count-num" class="rep-big-number">0</div>
-              <div id="rep-target-line" class="rep-target-line">Target: ${this.opts.targetRepsLabel}</div>
-              <div id="rep-leg-line" class="small muted tabular" style="margin-top:4px"></div>
-              <div id="cue-banner" class="cue-banner">STAND BY</div>
-              <div id="cue-sub" class="cue-sub">Initializing local pose model...</div>
+              <div class="rep-hud-top">
+                <div class="rep-count-box">
+                  <div class="kicker" style="margin:0">REPS</div>
+                  <div id="rep-count-num" class="rep-big-number">0</div>
+                  <div id="rep-leg-line" class="small muted tabular"></div>
+                </div>
+                <div class="rep-cue-box">
+                  <div id="rep-target-line" class="rep-target-line">Target: ${this.opts.targetRepsLabel}</div>
+                  <div id="cue-banner" class="cue-banner">STAND BY</div>
+                  <div id="cue-sub" class="cue-sub">Initializing Full 3D pose model...</div>
+                </div>
+              </div>
               <div class="rejected-strip">
                 <span id="rejected-count-txt">Uncounted faults: 0</span>
                 <span id="phase-label-txt">PHASE: SETUP</span>
@@ -341,15 +352,10 @@ export class CameraCoachPanel {
 
             <div class="panel-alt stack-sm">
               <div class="row-between">
-                <span class="small"><strong>Primary Angle:</strong> <span id="primary-angle-txt" class="tabular">--</span></span>
+                <span class="small"><strong>Angle:</strong> <span id="primary-angle-txt" class="tabular">--</span></span>
                 <span class="small muted">Side: <span id="detected-side-txt">--</span></span>
               </div>
               <p class="small muted" style="margin:0">${s.unjudgedDisclosure}</p>
-            </div>
-
-            <div class="row">
-              <button id="btn-finish-set" class="btn btn-primary" style="flex:1">Save Set</button>
-              <button id="btn-switch-manual" class="btn">Log Manually</button>
             </div>
           </div>
         </div>

@@ -1,7 +1,5 @@
 node_modules/
-dist/
 *.zip
-!saitama-cpanel-deploy.zip
 *.log
 .DS_Store
 public/mediapipe/

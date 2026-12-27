@@ -17,7 +17,7 @@ export class PracticeViewController {
           <div class="kicker">Camera Form Coach (All 7 Exercises)</div>
           <h1>Practice & Test Camera Analysis</h1>
           <p class="small muted">Every exercise demonstrates textbook form first, then strictly counts only full-range reps without major errors. Toggle Debug: On to inspect joint angles, FPS, state transitions, and simulator triggers.</p>
-          <div class="row">
+          <div class="scroll-strip">
             ${specs
               .map(
                 (s) =>
