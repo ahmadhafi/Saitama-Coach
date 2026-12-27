@@ -1,4 +1,4 @@
-const CACHE_NAME = 'saitama-project-v8';
+const CACHE_NAME = 'saitama-project-v9';
 
 const APP_SHELL = [
   './',
@@ -66,7 +66,7 @@ self.addEventListener('fetch', (event) => {
 
   if (isHtmlNav) {
     event.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-store' })
         .then((res) => {
           if (res.ok) {
             const clone = res.clone();

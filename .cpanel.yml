@@ -13,3 +13,5 @@ deployment:
     - /bin/cp -Rf dist/images $DEPLOYPATH
     - /bin/cp -Rf dist/mediapipe $DEPLOYPATH
     - /bin/cp -Rf dist/wasm $DEPLOYPATH
+    - /bin/mkdir -p /home/coachsai/repositories/Saitama-Coach/tmp
+    - /bin/touch /home/coachsai/repositories/Saitama-Coach/tmp/restart.txt

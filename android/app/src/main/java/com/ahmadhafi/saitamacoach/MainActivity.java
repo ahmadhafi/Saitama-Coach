@@ -7,6 +7,9 @@ import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -418,11 +421,31 @@ public class MainActivity extends Activity {
         errorContainer.setVisibility(View.VISIBLE);
     }
 
+    private boolean isOnline() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            if (cm == null) return true;
+            Network active = cm.getActiveNetwork();
+            if (active == null) return false;
+            NetworkCapabilities caps = cm.getNetworkCapabilities(active);
+            return caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        } catch (Exception ignored) {
+            return true;
+        }
+    }
+
     private void loadCoachUrl(String url) {
         setupContainer.setVisibility(View.GONE);
         errorContainer.setVisibility(View.GONE);
         webView.setVisibility(View.VISIBLE);
         loadingBar.setVisibility(View.VISIBLE);
+        if (isOnline()) {
+            // Always pull the newest cPanel update while preserving login & IndexedDB
+            webView.clearCache(true);
+            webView.getSettings().setCacheMode(WebSettings.LOAD_NO_CACHE);
+        } else {
+            webView.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK);
+        }
         webView.loadUrl(url);
     }
 
@@ -482,6 +505,16 @@ public class MainActivity extends Activity {
                     .setPositiveButton("Change", (d, w) -> showSetupView(getSavedServerUrl()))
                     .setNegativeButton("Cancel", null)
                     .show();
+            });
+        }
+
+        @JavascriptInterface
+        public void reloadLatest() {
+            runOnUiThread(() -> {
+                String url = getSavedServerUrl();
+                if (url != null) {
+                    loadCoachUrl(url);
+                }
             });
         }
     }
