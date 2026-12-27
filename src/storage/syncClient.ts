@@ -1,5 +1,11 @@
 import { resolveAppBaseUrl } from '../cv/poseEngine';
-import type { DayLog, RunLog, UserProfile } from '../domain/types';
+import type {
+  DayLog,
+  RunLog,
+  UserProfile,
+  WeightEntry,
+  WorkoutHistoryEntry,
+} from '../domain/types';
 import type { CoachStore } from './db';
 
 const TOKEN_STORAGE_KEY = 'saitama_sync_token_v1';
@@ -16,6 +22,8 @@ export interface SyncedStatePayload {
   profile: UserProfile | null;
   dayLogs: Record<string, DayLog>;
   runs: RunLog[];
+  weightLogs?: WeightEntry[];
+  workoutHistory?: WorkoutHistoryEntry[];
   updatedAtISO?: string;
 }
 
@@ -43,10 +51,27 @@ export function mergeClientState(
     }
   }
 
+  const weightMap = new Map<string, WeightEntry>();
+  for (const w of local.weightLogs ?? []) weightMap.set(w.dateISO, w);
+  for (const w of remote.weightLogs ?? []) {
+    const prev = weightMap.get(w.dateISO);
+    if (!prev || (w.updatedAtISO || '') >= (prev.updatedAtISO || '')) {
+      weightMap.set(w.dateISO, w);
+    }
+  }
+
+  const historyMap = new Map<string, WorkoutHistoryEntry>();
+  for (const h of local.workoutHistory ?? []) historyMap.set(h.id, h);
+  for (const h of remote.workoutHistory ?? []) historyMap.set(h.id, h);
+
   return {
     profile: remote.profile ?? local.profile,
     dayLogs,
     runs: Array.from(runMap.values()).sort((a, b) => b.dateISO.localeCompare(a.dateISO)),
+    weightLogs: Array.from(weightMap.values()).sort((a, b) => a.dateISO.localeCompare(b.dateISO)),
+    workoutHistory: Array.from(historyMap.values()).sort((a, b) =>
+      b.createdAtISO.localeCompare(a.createdAtISO),
+    ),
     ...(remote.updatedAtISO ? { updatedAtISO: remote.updatedAtISO } : {}),
   };
 }
@@ -190,13 +215,22 @@ export class SyncClient {
       const data = (await res.json()) as { ok?: boolean; state?: SyncedStatePayload | null };
       if (!data.state) return true;
 
-      const [localProfile, localDayLogs, localRuns] = await Promise.all([
-        store.getProfile(),
-        store.getAllDayLogs(),
-        store.getAllRuns(),
-      ]);
+      const [localProfile, localDayLogs, localRuns, localWeights, localHistory] =
+        await Promise.all([
+          store.getProfile(),
+          store.getAllDayLogs(),
+          store.getAllRuns(),
+          store.getAllWeights(),
+          store.getAllHistory(),
+        ]);
       const merged = mergeClientState(
-        { profile: localProfile, dayLogs: localDayLogs, runs: localRuns },
+        {
+          profile: localProfile,
+          dayLogs: localDayLogs,
+          runs: localRuns,
+          weightLogs: localWeights,
+          workoutHistory: localHistory,
+        },
         data.state,
       );
       await store.importAllState(merged);
@@ -213,10 +247,12 @@ export class SyncClient {
     const token = this.getToken();
     if (!this.status.available || !token) return false;
     try {
-      const [profile, dayLogs, runs] = await Promise.all([
+      const [profile, dayLogs, runs, weightLogs, workoutHistory] = await Promise.all([
         store.getProfile(),
         store.getAllDayLogs(),
         store.getAllRuns(),
+        store.getAllWeights(),
+        store.getAllHistory(),
       ]);
       const res = await fetch(this.apiUrl('state'), {
         method: 'PUT',
@@ -228,6 +264,8 @@ export class SyncClient {
           profile,
           dayLogs,
           runs,
+          weightLogs,
+          workoutHistory,
           deletedRunIds: this.deletedRunIds,
         }),
       });

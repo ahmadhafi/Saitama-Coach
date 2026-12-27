@@ -5,19 +5,23 @@ import type {
   RunLog,
   UserProfile,
   WeekReconcileState,
+  WeightEntry,
+  WorkoutHistoryEntry,
 } from '../domain/types';
 import type { CoachStore } from '../storage/db';
 import type { SyncClient } from '../storage/syncClient';
 
 export type RouteId =
   | 'today'
+  | 'discover'
   | 'session'
   | 'practice'
   | 'insights'
   | 'plan'
   | 'runs'
   | 'report'
-  | 'settings';
+  | 'settings'
+  | 'program';
 
 export interface AppContext {
   store: CoachStore;
@@ -28,9 +32,13 @@ export interface AppContext {
   prescribedToday: PrescribedDay;
   dayLogs: Record<string, DayLog>;
   runs: RunLog[];
+  weightLogs: WeightEntry[];
+  workoutHistory: WorkoutHistoryEntry[];
   weekStates: Map<string, WeekReconcileState>;
   activeMinimumMode: boolean;
+  activeProgramId: string | null;
   navigate(route: RouteId): void;
+  openProgram(programId: string): void;
   refreshState(pushToServer?: boolean): Promise<void>;
   setActiveMinimumMode(enabled: boolean): void;
 }

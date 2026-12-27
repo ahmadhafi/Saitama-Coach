@@ -33,6 +33,9 @@ export interface BaselineTest {
 export interface UserProfile {
   id: 'default';
   heightCm: number;
+  weightKg?: number;
+  weeklyGoalDays?: number;
+  challengeProgress?: Record<string, number>;
   maxDumbbellKg: number;
   dumbbellIncrementKg: number;
   theme: ThemePreference;
@@ -170,4 +173,25 @@ export interface WeekReconcileState {
   completedTrainingDays: number;
   minimumDays: number;
   repeatedNextWeek: boolean;
+}
+
+export interface WeightEntry {
+  dateISO: string;
+  weightKg: number;
+  updatedAtISO: string;
+}
+
+export interface WorkoutHistoryEntry {
+  id: string;
+  dateISO: string;
+  title: string;
+  programId: string;
+  dayNumber: number;
+  durationSec: number;
+  kcal: number;
+  completedExercises: number;
+  totalExercises: number;
+  cameraValidReps: number;
+  cameraRejectedReps: number;
+  createdAtISO: string;
 }

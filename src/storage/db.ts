@@ -1,12 +1,20 @@
 import { createDefaultProfile } from '../domain/exercises';
-import type { DayLog, RunLog, UserProfile } from '../domain/types';
+import type {
+  DayLog,
+  RunLog,
+  UserProfile,
+  WeightEntry,
+  WorkoutHistoryEntry,
+} from '../domain/types';
 
 const DB_NAME = 'saitama_coach_db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 const STORE_PROFILE = 'profile';
 const STORE_DAY_LOGS = 'dayLogs';
 const STORE_RUNS = 'runs';
+const STORE_WEIGHTS = 'weightLogs';
+const STORE_HISTORY = 'workoutHistory';
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -21,6 +29,12 @@ function openDb(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(STORE_RUNS)) {
         db.createObjectStore(STORE_RUNS, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(STORE_WEIGHTS)) {
+        db.createObjectStore(STORE_WEIGHTS, { keyPath: 'dateISO' });
+      }
+      if (!db.objectStoreNames.contains(STORE_HISTORY)) {
+        db.createObjectStore(STORE_HISTORY, { keyPath: 'id' });
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -41,6 +55,8 @@ export class CoachStore {
   private memProfile: UserProfile = createDefaultProfile();
   private memDayLogs = new Map<string, DayLog>();
   private memRuns = new Map<string, RunLog>();
+  private memWeights = new Map<string, WeightEntry>();
+  private memHistory = new Map<string, WorkoutHistoryEntry>();
 
   async init(): Promise<void> {
     if (typeof indexedDB === 'undefined') {
@@ -57,19 +73,21 @@ export class CoachStore {
   async getProfile(): Promise<UserProfile> {
     if (this.memoryFallback || !this.db) return structuredClone(this.memProfile);
     const tx = this.db.transaction(STORE_PROFILE, 'readonly');
-    const stored = await reqToPromise(tx.objectStore(STORE_PROFILE).get('default') as IDBRequest<UserProfile | undefined>);
+    const stored = await reqToPromise(
+      tx.objectStore(STORE_PROFILE).get('default') as IDBRequest<UserProfile | undefined>,
+    );
     if (!stored) {
       const def = createDefaultProfile();
       await this.saveProfile(def);
       return def;
     }
-    // Merge defaults for forward compatibility
     const def = createDefaultProfile();
     return {
       ...def,
       ...stored,
       reducedMode: { ...def.reducedMode, ...(stored.reducedMode ?? {}) },
       workingWeightsKg: { ...def.workingWeightsKg, ...(stored.workingWeightsKg ?? {}) },
+      challengeProgress: { ...(def.challengeProgress ?? {}), ...(stored.challengeProgress ?? {}) },
     };
   }
 
@@ -84,7 +102,9 @@ export class CoachStore {
 
   async getAllDayLogs(): Promise<Record<string, DayLog>> {
     if (this.memoryFallback || !this.db) {
-      return Object.fromEntries(Array.from(this.memDayLogs.entries()).map(([k, v]) => [k, structuredClone(v)]));
+      return Object.fromEntries(
+        Array.from(this.memDayLogs.entries()).map(([k, v]) => [k, structuredClone(v)]),
+      );
     }
     const tx = this.db.transaction(STORE_DAY_LOGS, 'readonly');
     const rows = await reqToPromise(tx.objectStore(STORE_DAY_LOGS).getAll() as IDBRequest<DayLog[]>);
@@ -131,32 +151,91 @@ export class CoachStore {
     await reqToPromise(tx.objectStore(STORE_RUNS).delete(id));
   }
 
+  async getAllWeights(): Promise<WeightEntry[]> {
+    if (this.memoryFallback || !this.db) {
+      return Array.from(this.memWeights.values())
+        .map((w) => structuredClone(w))
+        .sort((a, b) => a.dateISO.localeCompare(b.dateISO));
+    }
+    const tx = this.db.transaction(STORE_WEIGHTS, 'readonly');
+    const rows = await reqToPromise(
+      tx.objectStore(STORE_WEIGHTS).getAll() as IDBRequest<WeightEntry[]>,
+    );
+    return rows.sort((a, b) => a.dateISO.localeCompare(b.dateISO));
+  }
+
+  async saveWeight(entry: WeightEntry): Promise<void> {
+    if (this.memoryFallback || !this.db) {
+      this.memWeights.set(entry.dateISO, structuredClone(entry));
+      return;
+    }
+    const tx = this.db.transaction(STORE_WEIGHTS, 'readwrite');
+    await reqToPromise(tx.objectStore(STORE_WEIGHTS).put(entry));
+  }
+
+  async getAllHistory(): Promise<WorkoutHistoryEntry[]> {
+    if (this.memoryFallback || !this.db) {
+      return Array.from(this.memHistory.values())
+        .map((h) => structuredClone(h))
+        .sort((a, b) => b.createdAtISO.localeCompare(a.createdAtISO));
+    }
+    const tx = this.db.transaction(STORE_HISTORY, 'readonly');
+    const rows = await reqToPromise(
+      tx.objectStore(STORE_HISTORY).getAll() as IDBRequest<WorkoutHistoryEntry[]>,
+    );
+    return rows.sort((a, b) => b.createdAtISO.localeCompare(a.createdAtISO));
+  }
+
+  async saveHistory(entry: WorkoutHistoryEntry): Promise<void> {
+    if (this.memoryFallback || !this.db) {
+      this.memHistory.set(entry.id, structuredClone(entry));
+      return;
+    }
+    const tx = this.db.transaction(STORE_HISTORY, 'readwrite');
+    await reqToPromise(tx.objectStore(STORE_HISTORY).put(entry));
+  }
+
   async exportAllJson(): Promise<string> {
-    const [profile, dayLogs, runs] = await Promise.all([
+    const [profile, dayLogs, runs, weightLogs, workoutHistory] = await Promise.all([
       this.getProfile(),
       this.getAllDayLogs(),
       this.getAllRuns(),
+      this.getAllWeights(),
+      this.getAllHistory(),
     ]);
-    return JSON.stringify({ exportedAt: new Date().toISOString(), profile, dayLogs, runs }, null, 2);
+    return JSON.stringify(
+      {
+        exportedAt: new Date().toISOString(),
+        profile,
+        dayLogs,
+        runs,
+        weightLogs,
+        workoutHistory,
+      },
+      null,
+      2,
+    );
   }
 
   async importAllState(payload: {
     profile?: UserProfile | null;
     dayLogs?: Record<string, DayLog> | null;
     runs?: RunLog[] | null;
+    weightLogs?: WeightEntry[] | null;
+    workoutHistory?: WorkoutHistoryEntry[] | null;
   }): Promise<void> {
-    if (payload.profile) {
-      await this.saveProfile(payload.profile);
-    }
+    if (payload.profile) await this.saveProfile(payload.profile);
     if (payload.dayLogs) {
-      for (const log of Object.values(payload.dayLogs)) {
-        await this.saveDayLog(log);
-      }
+      for (const log of Object.values(payload.dayLogs)) await this.saveDayLog(log);
     }
     if (Array.isArray(payload.runs)) {
-      for (const run of payload.runs) {
-        await this.saveRun(run);
-      }
+      for (const run of payload.runs) await this.saveRun(run);
+    }
+    if (Array.isArray(payload.weightLogs)) {
+      for (const w of payload.weightLogs) await this.saveWeight(w);
+    }
+    if (Array.isArray(payload.workoutHistory)) {
+      for (const h of payload.workoutHistory) await this.saveHistory(h);
     }
   }
 }

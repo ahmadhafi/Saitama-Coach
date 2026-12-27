@@ -1,5 +1,8 @@
 import { computeProgressInsights, type WeeklyBarPoint } from '../../domain/analytics';
 import { generateSundayReport } from '../../domain/report';
+import { addDaysISO, getMondayOfWeekISO } from '../../domain/schedule';
+import type { WeightEntry } from '../../domain/types';
+import { calculateBmi } from '../../domain/workouts';
 import type { AppContext } from '../context';
 
 function renderGoalBar(label: string, current: number, target: number, unit: string): string {
@@ -17,14 +20,62 @@ function renderGoalBar(label: string, current: number, target: number, unit: str
   `;
 }
 
+function renderWeightSvg(entries: WeightEntry[], fallbackKg: number): string {
+  const pts =
+    entries.length > 0
+      ? entries.slice(-10)
+      : [{ dateISO: 'Today', weightKg: fallbackKg, updatedAtISO: '' }];
+  const width = 460;
+  const height = 130;
+  const padL = 34;
+  const padR = 14;
+  const padT = 16;
+  const padB = 22;
+  const plotW = width - padL - padR;
+  const plotH = height - padT - padB;
+
+  const weights = pts.map((p) => p.weightKg);
+  const minW = Math.floor(Math.min(...weights) - 1);
+  const maxW = Math.ceil(Math.max(...weights) + 1);
+  const span = Math.max(1, maxW - minW);
+
+  const coords = pts.map((p, i) => {
+    const x =
+      pts.length === 1 ? padL + plotW * 0.5 : padL + (i / (pts.length - 1)) * plotW;
+    const y = padT + plotH - ((p.weightKg - minW) / span) * plotH;
+    return { x, y, label: p.dateISO.slice(5) || p.dateISO, kg: p.weightKg };
+  });
+
+  const poly = coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
+  const dots = coords
+    .map(
+      (c) => `
+      <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="4" class="chart-bar" />
+      <text x="${c.x.toFixed(1)}" y="${(c.y - 7).toFixed(1)}" text-anchor="middle" class="chart-val">${c.kg.toFixed(1)}</text>
+      <text x="${c.x.toFixed(1)}" y="${height - 5}" text-anchor="middle" class="chart-lbl">${c.label}</text>
+    `,
+    )
+    .join('');
+
+  return `
+    <svg viewBox="0 0 ${width} ${height}" class="trend-svg" aria-label="Weight history chart">
+      <line x1="${padL}" y1="${padT + plotH}" x2="${width - padR}" y2="${padT + plotH}" class="chart-axis" />
+      <text x="${padL - 5}" y="${padT + 5}" text-anchor="end" class="chart-lbl">${maxW}</text>
+      <text x="${padL - 5}" y="${padT + plotH}" text-anchor="end" class="chart-lbl">${minW}</text>
+      ${pts.length > 1 ? `<polyline fill="none" stroke="var(--accent)" stroke-width="2.5" points="${poly}" />` : ''}
+      ${dots}
+    </svg>
+  `;
+}
+
 function renderWeeklySvgChart(
   series: WeeklyBarPoint[],
   mode: 'adherence' | 'running',
 ): string {
   const width = 480;
-  const height = 140;
+  const height = 136;
   const padLeft = 28;
-  const padBottom = 24;
+  const padBottom = 22;
   const padTop = 12;
   const plotW = width - padLeft - 10;
   const plotH = height - padTop - padBottom;
@@ -47,14 +98,14 @@ function renderWeeklySvgChart(
         <g>
           <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${barH.toFixed(1)}" class="chart-bar" />
           <text x="${(x + barW / 2).toFixed(1)}" y="${(y - 4).toFixed(1)}" text-anchor="middle" class="chart-val">${valText}</text>
-          <text x="${(x + barW / 2).toFixed(1)}" y="${height - 6}" text-anchor="middle" class="chart-lbl">${pt.label}</text>
+          <text x="${(x + barW / 2).toFixed(1)}" y="${height - 5}" text-anchor="middle" class="chart-lbl">${pt.label}</text>
         </g>
       `;
     })
     .join('');
 
   return `
-    <svg viewBox="0 0 ${width} ${height}" class="trend-svg" aria-label="${mode === 'adherence' ? 'Weekly completed sessions' : 'Weekly running distance'}">
+    <svg viewBox="0 0 ${width} ${height}" class="trend-svg">
       <line x1="${padLeft}" y1="${padTop + plotH}" x2="${width - 8}" y2="${padTop + plotH}" class="chart-axis" />
       <text x="${padLeft - 4}" y="${padTop + 6}" text-anchor="end" class="chart-lbl">${maxVal}</text>
       <text x="${padLeft - 4}" y="${padTop + plotH}" text-anchor="end" class="chart-lbl">0</text>
@@ -69,6 +120,9 @@ export function renderInsightsView(
   initialSubTab: 'dashboard' | 'report' = 'dashboard',
 ): void {
   let subTab: 'dashboard' | 'report' = initialSubTab;
+  let showWeightForm = false;
+  let showBmiForm = false;
+  let showAllHistory = false;
 
   const paint = () => {
     const ins = computeProgressInsights({
@@ -79,12 +133,57 @@ export function renderInsightsView(
     });
     const sync = ctx.syncClient.getStatus();
 
+    const totalWorkouts = Math.max(ins.totalCompleted, ctx.workoutHistory.length);
+    const historyKcal = ctx.workoutHistory.reduce((s, h) => s + h.kcal, 0);
+    const runKcal = Math.round(ins.totalRunKm * 60);
+    const totalKcal = historyKcal + runKcal;
+    const historyMins = Math.round(
+      ctx.workoutHistory.reduce((s, h) => s + h.durationSec, 0) / 60,
+    );
+    const runMins = Math.round(ctx.runs.reduce((s, r) => s + r.durationSec, 0) / 60);
+    const totalMinutes = historyMins + runMins;
+
+    const latestWeight =
+      ctx.weightLogs.length > 0
+        ? ctx.weightLogs[ctx.weightLogs.length - 1]!.weightKg
+        : ctx.profile.weightKg ?? 68;
+    const heaviestKg =
+      ctx.weightLogs.length > 0
+        ? Math.max(...ctx.weightLogs.map((w) => w.weightKg))
+        : latestWeight;
+    const lightestKg =
+      ctx.weightLogs.length > 0
+        ? Math.min(...ctx.weightLogs.map((w) => w.weightKg))
+        : latestWeight;
+    const bmiInfo = calculateBmi(latestWeight, ctx.profile.heightCm);
+    const bmiMarkerPct = Math.max(2, Math.min(98, ((bmiInfo.bmi - 15) / (40 - 15)) * 100));
+
+    // 7-day history strip
+    const mondayISO = getMondayOfWeekISO(ctx.todayISO);
+    const dayLabels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+    const historyStrip = Array.from({ length: 7 }, (_, i) => {
+      const iso = addDaysISO(mondayISO, i);
+      const dayNum = Number(iso.slice(8, 10));
+      const log = ctx.dayLogs[iso];
+      const done =
+        log?.status === 'completed' ||
+        log?.status === 'completed_minimum' ||
+        ctx.workoutHistory.some((h) => h.dateISO === iso);
+      const isToday = iso === ctx.todayISO;
+      return `
+        <div class="goal-day-cell">
+          <span class="small muted">${dayLabels[i]}</span>
+          <div class="goal-day-circle ${done ? 'is-done' : ''} ${isToday ? 'is-today' : ''}">${dayNum}</div>
+        </div>
+      `;
+    }).join('');
+
     const headerHtml = `
       <div class="panel stack-sm">
         <div class="row-between">
           <div>
-            <div class="kicker">Progress & Insights Dashboard</div>
-            <h1>Training Progress</h1>
+            <div class="kicker">Report & Progress Insights</div>
+            <h1 style="margin:0">Report</h1>
           </div>
           <div class="row">
             <button id="tab-dashboard" class="btn btn-sm ${subTab === 'dashboard' ? 'btn-active' : ''}">Dashboard</button>
@@ -92,7 +191,7 @@ export function renderInsightsView(
           </div>
         </div>
         <div class="row-between small muted">
-          <span>Sync: <strong>${sync.available ? (sync.signedIn ? 'Connected to cPanel Server' : 'Server Ready — Sign in with PIN in Settings') : 'Local Device Storage (IndexedDB)'}</strong>${sync.lastSyncedISO ? ` (${sync.lastSyncedISO.slice(0, 16).replace('T', ' ')})` : ''}</span>
+          <span>Sync: <strong>${sync.available ? (sync.signedIn ? 'Connected to cPanel Server' : 'Server Ready — Sign in with PIN in Settings') : 'Local Device Storage'}</strong></span>
           ${sync.available && sync.signedIn ? '<button id="btn-sync-now" class="btn btn-sm">Sync Now</button>' : '<button id="btn-open-sync-settings" class="btn btn-sm">Sync Settings</button>'}
         </div>
       </div>
@@ -113,7 +212,7 @@ export function renderInsightsView(
           <div class="panel stack-sm">
             <div class="row-between">
               <div>
-                <div class="kicker">Sunday Adherence Report</div>
+                <div class="kicker">Shareable Sunday Summary</div>
                 <h2>Week ${report.weekStartISO} to ${report.weekEndISO}</h2>
               </div>
               <div class="row">
@@ -127,14 +226,7 @@ export function renderInsightsView(
         </div>
       `;
 
-      bindCommon(container, ctx, () => {
-        subTab = 'dashboard';
-        paint();
-      }, () => {
-        subTab = 'report';
-        paint();
-      });
-
+      bindCommon();
       const statusEl = container.querySelector('#report-status');
       container.querySelector('#btn-copy-report')?.addEventListener('click', async () => {
         try {
@@ -154,7 +246,7 @@ export function renderInsightsView(
             if (statusEl) statusEl.textContent = 'Report shared.';
             return;
           } catch {
-            // Fallback to copy
+            // Fallback
           }
         }
         try {
@@ -171,39 +263,134 @@ export function renderInsightsView(
       <div class="stack">
         ${headerHtml}
 
-        <div class="kpi-grid">
-          <div class="panel kpi-card">
-            <span class="metric-label">Dec 2027 Readiness</span>
-            <span class="kpi-value tabular">${ins.goalReadinessPct}%</span>
-            <span class="small muted">4-pillar benchmark</span>
+        <!-- Home Workout Top 3 Counters: Workouts | Kcal | Minutes -->
+        <div class="panel report-top-3">
+          <div class="report-top-cell">
+            <div class="kpi-value tabular">${totalWorkouts}</div>
+            <div class="small muted">Workouts</div>
           </div>
-          <div class="panel kpi-card">
-            <span class="metric-label">Adherence Rate</span>
-            <span class="kpi-value tabular">${ins.adherencePct}%</span>
-            <span class="small muted tabular">${ins.totalCompleted} done / ${ins.totalMissed} missed</span>
+          <div class="report-top-cell">
+            <div class="kpi-value tabular">${totalKcal}</div>
+            <div class="small muted">Kcal</div>
           </div>
-          <div class="panel kpi-card">
-            <span class="metric-label">Camera Form Clean</span>
-            <span class="kpi-value tabular">${ins.formAccuracyPct !== null ? `${ins.formAccuracyPct}%` : '--'}</span>
-            <span class="small muted tabular">${ins.totalCameraValidReps} valid / ${ins.totalCameraRejectedReps} fault</span>
-          </div>
-          <div class="panel kpi-card">
-            <span class="metric-label">Total Running</span>
-            <span class="kpi-value tabular">${ins.totalRunKm.toFixed(1)} km</span>
-            <span class="small muted tabular">Avg ${ins.avgPaceLabel} | Max ${ins.longestRunKm.toFixed(1)} km</span>
+          <div class="report-top-cell">
+            <div class="kpi-value tabular">${totalMinutes}</div>
+            <div class="small muted">Minutes</div>
           </div>
         </div>
 
-        <div class="panel stack-sm">
-          <h2>Actionable Insights</h2>
-          <ul class="clean-list">
-            ${ins.coachingInsights.map((line) => `<li>${line}</li>`).join('')}
-          </ul>
-        </div>
-
+        <!-- History Strip + Streak -->
         <div class="panel stack-sm">
           <div class="row-between">
-            <h2>December 2027 Goal Test Progress</h2>
+            <h2 style="margin:0">History</h2>
+            <button id="btn-toggle-history" class="btn btn-sm">${showAllHistory ? 'Hide records' : 'All records'}</button>
+          </div>
+          <div class="goal-strip">${historyStrip}</div>
+          <div class="row-between small" style="padding-top:8px;border-top:1px solid var(--border)">
+            <span>Day Streak: <strong class="tabular">${ins.currentStreakDays}</strong></span>
+            <span>Adherence: <strong class="tabular">${ins.adherencePct}%</strong></span>
+            <span>AI Form Clean: <strong class="tabular">${ins.formAccuracyPct !== null ? `${ins.formAccuracyPct}%` : '--'}</strong></span>
+          </div>
+          ${
+            showAllHistory
+              ? `<div class="stack-sm" style="margin-top:6px">
+                  ${
+                    ctx.workoutHistory.length > 0
+                      ? ctx.workoutHistory
+                          .slice(0, 15)
+                          .map(
+                            (h) =>
+                              `<div class="panel-alt row-between small">
+                                <div><strong>${h.title}</strong><div class="muted tabular">${h.dateISO} &nbsp;|&nbsp; ${Math.round(h.durationSec / 60)} min &nbsp;|&nbsp; ${h.kcal} kcal</div></div>
+                                <span class="tabular muted">${h.cameraValidReps} clean / ${h.cameraRejectedReps} fault</span>
+                              </div>`,
+                          )
+                          .join('')
+                      : '<p class="small muted" style="margin:0">No completed workouts logged yet.</p>'
+                  }
+                </div>`
+              : ''
+          }
+        </div>
+
+        <!-- Weight Tracker Card (from Home Workout UI) -->
+        <div class="panel stack-sm">
+          <div class="row-between">
+            <h2 style="margin:0">Weight</h2>
+            <button id="btn-toggle-weight" class="btn btn-primary btn-sm">Log</button>
+          </div>
+          ${
+            showWeightForm
+              ? `<div class="panel-alt row">
+                  <input id="input-log-weight" class="input tabular" type="number" step="0.1" min="30" max="250" value="${latestWeight}" style="max-width:130px" />
+                  <button id="btn-save-weight" class="btn btn-primary btn-sm">Save kg</button>
+                  <button id="btn-cancel-weight" class="btn btn-sm">Cancel</button>
+                </div>`
+              : ''
+          }
+          <div class="row-between">
+            <div>
+              <div class="small muted">Current</div>
+              <div class="kpi-value tabular">${latestWeight.toFixed(1)} kg</div>
+            </div>
+            <div class="small muted tabular" style="text-align:right">
+              <div>Heaviest: <strong>${heaviestKg.toFixed(1)} kg</strong></div>
+              <div>Lightest: <strong>${lightestKg.toFixed(1)} kg</strong></div>
+            </div>
+          </div>
+          ${renderWeightSvg(ctx.weightLogs, latestWeight)}
+        </div>
+
+        <!-- BMI Card (from Home Workout UI) -->
+        <div class="panel stack-sm">
+          <div class="row-between">
+            <h2 style="margin:0">BMI</h2>
+            <button id="btn-toggle-bmi" class="btn btn-sm">Edit</button>
+          </div>
+          ${
+            showBmiForm
+              ? `<div class="panel-alt grid-2">
+                  <div class="field">
+                    <label for="bmi-height">Height (cm)</label>
+                    <input id="bmi-height" class="input tabular" type="number" min="100" max="230" value="${ctx.profile.heightCm}" />
+                  </div>
+                  <div class="field">
+                    <label for="bmi-weight">Weight (kg)</label>
+                    <input id="bmi-weight" class="input tabular" type="number" step="0.1" min="30" max="250" value="${latestWeight}" />
+                  </div>
+                  <div class="row">
+                    <button id="btn-save-bmi" class="btn btn-primary btn-sm">Save</button>
+                    <button id="btn-cancel-bmi" class="btn btn-sm">Cancel</button>
+                  </div>
+                </div>`
+              : ''
+          }
+          <div class="row-between">
+            <div class="kpi-value tabular">${bmiInfo.bmi.toFixed(1)}</div>
+            <div class="small" style="font-weight:700">${bmiInfo.label}</div>
+          </div>
+          <div class="bmi-scale-wrap">
+            <div class="bmi-marker" style="left:${bmiMarkerPct.toFixed(1)}%"></div>
+            <div class="bmi-bar">
+              <span class="bmi-seg seg-under" style="flex:3.5"></span>
+              <span class="bmi-seg seg-normal" style="flex:6.5"></span>
+              <span class="bmi-seg seg-over" style="flex:5"></span>
+              <span class="bmi-seg seg-obese" style="flex:10"></span>
+            </div>
+            <div class="bmi-ticks tabular">
+              <span>15</span><span>18.5</span><span>25</span><span>30</span><span>40</span>
+            </div>
+          </div>
+          <div class="row-between small muted">
+            <span>Height</span>
+            <strong class="tabular">${ctx.profile.heightCm} cm</strong>
+          </div>
+        </div>
+
+        <!-- Saitama 2027 Goal Test Readiness + Actionable Insights -->
+        <div class="panel stack-sm">
+          <div class="row-between">
+            <h2 style="margin:0">December 2027 Saitama Goal (${ins.goalReadinessPct}%)</h2>
             <span class="small muted">100 / 100 / 100 + 10 km</span>
           </div>
           <div class="stack-sm">
@@ -212,39 +399,33 @@ export function renderInsightsView(
             ${renderGoalBar('Sit-ups (best session / baseline)', ins.bestSitupsSession, 100, 'reps')}
             ${renderGoalBar('10 km Run (longest logged)', ins.longestRunKm, 10, 'km')}
           </div>
+          <hr class="divider" />
+          <h3>Actionable Insights</h3>
+          <ul class="clean-list">
+            ${ins.coachingInsights.map((line) => `<li>${line}</li>`).join('')}
+          </ul>
         </div>
 
         <div class="grid-2">
           <div class="panel stack-sm">
-            <div class="row-between">
-              <h3>Weekly Completed Sessions (8 Weeks)</h3>
-              <span class="small muted">Target: 5/wk</span>
-            </div>
+            <h3>Weekly Completed Sessions (8 Weeks)</h3>
             ${renderWeeklySvgChart(ins.weeklySeries, 'adherence')}
           </div>
           <div class="panel stack-sm">
-            <div class="row-between">
-              <h3>Weekly Run Distance (km)</h3>
-              <span class="small muted tabular">${ins.totalRuns} total run(s)</span>
-            </div>
+            <h3>Weekly Run Distance (km)</h3>
             ${renderWeeklySvgChart(ins.weeklySeries, 'running')}
           </div>
         </div>
 
         <div class="panel stack-sm">
           <div class="row-between">
-            <h2>Dumbbell Strength Progression (Cap: ${ctx.profile.maxDumbbellKg} kg)</h2>
-            <span class="small muted">Step: +${ctx.profile.dumbbellIncrementKg} kg</span>
+            <h2 style="margin:0">Dumbbell Strength Progression</h2>
+            <span class="small muted">Cap ${ctx.profile.maxDumbbellKg} kg | Step +${ctx.profile.dumbbellIncrementKg} kg</span>
           </div>
           <div class="table-wrap">
             <table class="data-table">
               <thead>
-                <tr>
-                  <th>Lift</th>
-                  <th>Working Weight</th>
-                  <th>Next Target</th>
-                  <th>Cap Progress</th>
-                </tr>
+                <tr><th>Lift</th><th>Weight</th><th>Next</th><th>Cap</th></tr>
               </thead>
               <tbody>
                 ${ins.strengthRows
@@ -253,7 +434,7 @@ export function renderInsightsView(
                     <tr>
                       <td>${row.name}</td>
                       <td class="tabular"><strong>${row.currentKg} kg</strong></td>
-                      <td class="tabular muted">${row.atCap ? 'At cap (tempo/pause)' : `${row.nextKg} kg`}</td>
+                      <td class="tabular muted">${row.atCap ? 'Tempo/Pause' : `${row.nextKg} kg`}</td>
                       <td class="tabular">${row.pctOfCap}%</td>
                     </tr>`,
                   )
@@ -265,33 +446,86 @@ export function renderInsightsView(
       </div>
     `;
 
-    bindCommon(container, ctx, () => {
-      subTab = 'dashboard';
+    bindCommon();
+
+    container.querySelector('#btn-toggle-history')?.addEventListener('click', () => {
+      showAllHistory = !showAllHistory;
       paint();
-    }, () => {
-      subTab = 'report';
+    });
+
+    container.querySelector('#btn-toggle-weight')?.addEventListener('click', () => {
+      showWeightForm = !showWeightForm;
       paint();
+    });
+    container.querySelector('#btn-cancel-weight')?.addEventListener('click', () => {
+      showWeightForm = false;
+      paint();
+    });
+    container.querySelector('#btn-save-weight')?.addEventListener('click', async () => {
+      const kg = Number(container.querySelector<HTMLInputElement>('#input-log-weight')?.value ?? 0);
+      if (kg >= 30 && kg <= 250) {
+        const rounded = Math.round(kg * 10) / 10;
+        await ctx.store.saveWeight({
+          dateISO: ctx.todayISO,
+          weightKg: rounded,
+          updatedAtISO: new Date().toISOString(),
+        });
+        await ctx.store.saveProfile({ ...ctx.profile, weightKg: rounded });
+        await ctx.refreshState(true);
+        showWeightForm = false;
+        paint();
+      }
+    });
+
+    container.querySelector('#btn-toggle-bmi')?.addEventListener('click', () => {
+      showBmiForm = !showBmiForm;
+      paint();
+    });
+    container.querySelector('#btn-cancel-bmi')?.addEventListener('click', () => {
+      showBmiForm = false;
+      paint();
+    });
+    container.querySelector('#btn-save-bmi')?.addEventListener('click', async () => {
+      const h = Number(container.querySelector<HTMLInputElement>('#bmi-height')?.value ?? ctx.profile.heightCm);
+      const w = Number(container.querySelector<HTMLInputElement>('#bmi-weight')?.value ?? latestWeight);
+      if (h >= 100 && h <= 230 && w >= 30 && w <= 250) {
+        const roundedW = Math.round(w * 10) / 10;
+        await ctx.store.saveWeight({
+          dateISO: ctx.todayISO,
+          weightKg: roundedW,
+          updatedAtISO: new Date().toISOString(),
+        });
+        await ctx.store.saveProfile({
+          ...ctx.profile,
+          heightCm: Math.round(h),
+          weightKg: roundedW,
+        });
+        await ctx.refreshState(true);
+        showBmiForm = false;
+        paint();
+      }
     });
   };
 
-  paint();
-}
+  function bindCommon(): void {
+    container.querySelector('#tab-dashboard')?.addEventListener('click', () => {
+      subTab = 'dashboard';
+      paint();
+    });
+    container.querySelector('#tab-report')?.addEventListener('click', () => {
+      subTab = 'report';
+      paint();
+    });
+    container.querySelector('#btn-open-sync-settings')?.addEventListener('click', () => {
+      ctx.navigate('settings');
+    });
+    container.querySelector('#btn-sync-now')?.addEventListener('click', async () => {
+      await ctx.syncClient.pullAndMerge(ctx.store);
+      await ctx.syncClient.pushNow(ctx.store);
+      await ctx.refreshState(false);
+      paint();
+    });
+  }
 
-function bindCommon(
-  container: HTMLElement,
-  ctx: AppContext,
-  onDash: () => void,
-  onReport: () => void,
-): void {
-  container.querySelector('#tab-dashboard')?.addEventListener('click', onDash);
-  container.querySelector('#tab-report')?.addEventListener('click', onReport);
-  container.querySelector('#btn-open-sync-settings')?.addEventListener('click', () => {
-    ctx.navigate('settings');
-  });
-  container.querySelector('#btn-sync-now')?.addEventListener('click', async () => {
-    await ctx.syncClient.pullAndMerge(ctx.store);
-    await ctx.syncClient.pushNow(ctx.store);
-    await ctx.refreshState(false);
-    renderInsightsView(container, ctx, 'dashboard');
-  });
+  paint();
 }

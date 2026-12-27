@@ -141,6 +141,8 @@ function mergeStates(existing, incoming) {
       profile: incoming.profile || null,
       dayLogs: incoming.dayLogs || {},
       runs: Array.isArray(incoming.runs) ? incoming.runs : [],
+      weightLogs: Array.isArray(incoming.weightLogs) ? incoming.weightLogs : [],
+      workoutHistory: Array.isArray(incoming.workoutHistory) ? incoming.workoutHistory : [],
       updatedAtISO: new Date().toISOString(),
     };
   }
@@ -165,22 +167,46 @@ function mergeStates(existing, incoming) {
       }
     }
   }
-
-  // Respect explicit run deletions if client sent deletedRunIds
   if (Array.isArray(incoming.deletedRunIds)) {
-    for (const id of incoming.deletedRunIds) {
-      runMap.delete(id);
-    }
+    for (const id of incoming.deletedRunIds) runMap.delete(id);
   }
-
   const mergedRuns = Array.from(runMap.values()).sort((a, b) =>
     String(b.dateISO || '').localeCompare(String(a.dateISO || '')),
+  );
+
+  const weightMap = new Map();
+  for (const w of existing.weightLogs || []) {
+    if (w && w.dateISO) weightMap.set(w.dateISO, w);
+  }
+  for (const w of incoming.weightLogs || []) {
+    if (w && w.dateISO) {
+      const prev = weightMap.get(w.dateISO);
+      if (!prev || (w.updatedAtISO || '') >= (prev.updatedAtISO || '')) {
+        weightMap.set(w.dateISO, w);
+      }
+    }
+  }
+  const mergedWeights = Array.from(weightMap.values()).sort((a, b) =>
+    String(a.dateISO || '').localeCompare(String(b.dateISO || '')),
+  );
+
+  const historyMap = new Map();
+  for (const h of existing.workoutHistory || []) {
+    if (h && h.id) historyMap.set(h.id, h);
+  }
+  for (const h of incoming.workoutHistory || []) {
+    if (h && h.id) historyMap.set(h.id, h);
+  }
+  const mergedHistory = Array.from(historyMap.values()).sort((a, b) =>
+    String(b.createdAtISO || '').localeCompare(String(a.createdAtISO || '')),
   );
 
   return {
     profile: incoming.profile || existing.profile || null,
     dayLogs: mergedDayLogs,
     runs: mergedRuns,
+    weightLogs: mergedWeights,
+    workoutHistory: mergedHistory,
     updatedAtISO: new Date().toISOString(),
   };
 }

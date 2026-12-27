@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { computeProgressInsights } from '../src/domain/analytics';
 import { createDefaultProfile } from '../src/domain/exercises';
 import type { DayLog, RunLog } from '../src/domain/types';
+import { calculateBmi, WORKOUT_PROGRAMS } from '../src/domain/workouts';
 import { mergeClientState } from '../src/storage/syncClient';
 
 describe('Progress Insights & Analytics', () => {
@@ -189,5 +190,12 @@ describe('Progress Insights & Analytics', () => {
     expect(merged.dayLogs['2027-01-05']?.notes).toBe('laptop run');
     expect(merged.runs).toHaveLength(1);
     expect(merged.runs[0]?.id).toBe('run_laptop');
+  });
+
+  it('computes BMI accurately and includes challenges + body focus programs with AI camera steps', () => {
+    expect(calculateBmi(68, 165)).toEqual({ bmi: 25, label: 'Overweight' });
+    expect(calculateBmi(62, 165)).toEqual({ bmi: 22.8, label: 'Healthy weight' });
+    expect(WORKOUT_PROGRAMS.filter((p) => p.isChallenge).length).toBeGreaterThanOrEqual(4);
+    expect(WORKOUT_PROGRAMS.some((p) => p.exercises.some((e) => e.cameraId === 'squat'))).toBe(true);
   });
 });

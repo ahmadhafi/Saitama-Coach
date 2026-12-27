@@ -870,3 +870,287 @@ p {
   font-size: 9.5px;
   font-variant-numeric: tabular-nums;
 }
+
+/* Home Workout UI — 4-Tab Nav, Goal Strip, Challenge Cards, Exercise List, Modal, BMI Bar */
+.bottom-nav-4 {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.bottom-nav-4 .nav-btn {
+  font-size: 12.5px;
+}
+
+.goal-strip {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+  text-align: center;
+}
+
+.goal-day-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.goal-day-circle {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted);
+  background: var(--surface);
+}
+
+.goal-day-circle.is-today {
+  border-color: var(--accent);
+  color: var(--accent);
+  border-width: 2px;
+}
+
+.goal-day-circle.is-done {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.challenge-carousel {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scroll-snap-type: x mandatory;
+  padding-bottom: 4px;
+}
+
+.hw-challenge-card {
+  min-width: 278px;
+  max-width: 310px;
+  scroll-snap-align: start;
+  border-radius: 10px;
+  padding: 16px;
+  color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  flex-shrink: 0;
+}
+
+.hw-hero {
+  border-radius: 10px;
+  padding: 16px;
+  color: #ffffff;
+}
+
+.tone-cobalt {
+  background: #1d4ed8;
+}
+
+.tone-teal {
+  background: #0f766e;
+}
+
+.tone-slate {
+  background: #334155;
+}
+
+.tone-charcoal {
+  background: #1f2937;
+}
+
+.hw-hero-kicker {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.85;
+}
+
+.hw-card-title {
+  font-size: 19px;
+  font-weight: 800;
+  line-height: 1.2;
+  margin-top: 4px;
+}
+
+.hw-card-day {
+  font-size: 22px;
+  font-weight: 800;
+  margin-top: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hw-card-cta {
+  width: 100%;
+  min-height: 42px;
+  border: none;
+  border-radius: 21px;
+  background: #ffffff;
+  color: #111316;
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+}
+
+.ex-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.ex-list-row,
+.focus-list-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 6px;
+  background: var(--surface);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  cursor: pointer;
+}
+
+.focus-list-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px;
+}
+
+.ex-list-row:last-child {
+  border-bottom: 0;
+}
+
+.ex-thumb,
+.focus-thumb {
+  width: 46px;
+  height: 46px;
+  border-radius: var(--radius);
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.focus-thumb {
+  color: #ffffff;
+  border: none;
+}
+
+.ex-row-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.ex-row-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.report-top-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  text-align: center;
+  gap: 8px;
+}
+
+.report-top-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bmi-scale-wrap {
+  position: relative;
+  padding-top: 14px;
+}
+
+.bmi-marker {
+  position: absolute;
+  top: 2px;
+  width: 0;
+  height: 0;
+  transform: translateX(-50%);
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-top: 9px solid var(--ink);
+}
+
+.bmi-bar {
+  display: flex;
+  height: 10px;
+  border-radius: 5px;
+  overflow: hidden;
+  gap: 2px;
+}
+
+.bmi-seg {
+  height: 100%;
+}
+
+.seg-under {
+  background: #60a5fa;
+}
+
+.seg-normal {
+  background: #10b981;
+}
+
+.seg-over {
+  background: #f59e0b;
+}
+
+.seg-obese {
+  background: #ef4444;
+}
+
+.bmi-ticks {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--ink-muted);
+  margin-top: 4px;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(16, 18, 20, 0.65);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 12px;
+}
+
+@media (min-width: 768px) {
+  .modal-backdrop {
+    align-items: center;
+  }
+}
+
+.modal-sheet {
+  width: 100%;
+  max-width: 520px;
+  max-height: 90dvh;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px;
+}
