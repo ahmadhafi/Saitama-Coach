@@ -1,6 +1,9 @@
-node_modules/
+node_modules
+tmp/
+.htaccess
 *.zip
 *.log
+*.pid
 .DS_Store
 data/
 public/mediapipe/
