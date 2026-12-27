@@ -34,6 +34,8 @@ const MIME_TYPES = {
   '.wasm': 'application/wasm',
   '.task': 'application/octet-stream',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
   '.ics': 'text/calendar; charset=utf-8',

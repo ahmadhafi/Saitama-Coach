@@ -29,11 +29,27 @@ import { SessionViewController } from './ui/views/SessionView';
 import { renderSettingsView } from './ui/views/SettingsView';
 
 // 4-tab Home Workout UI navigation: Training | Discover | Report | Settings
-const NAV_ITEMS: ReadonlyArray<{ id: RouteId; label: string }> = [
-  { id: 'today', label: 'Training' },
-  { id: 'discover', label: 'Discover' },
-  { id: 'report', label: 'Report' },
-  { id: 'settings', label: 'Settings' },
+const NAV_ITEMS: ReadonlyArray<{ id: RouteId; label: string; icon: string }> = [
+  {
+    id: 'today',
+    label: 'Training',
+    icon: '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 6.5v11M17.5 6.5v11M3 9v6M21 9v6M6.5 12h11"/></svg>',
+  },
+  {
+    id: 'discover',
+    label: 'Discover',
+    icon: '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>',
+  },
+  {
+    id: 'report',
+    label: 'Report',
+    icon: '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 20V10M12 20V4M6 20v-6"/></svg>',
+  },
+  {
+    id: 'settings',
+    label: 'Settings',
+    icon: '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+  },
 ];
 
 function applyTheme(pref: ThemePreference): void {
@@ -47,7 +63,7 @@ function applyTheme(pref: ThemePreference): void {
     pref === 'dark' ||
     (pref === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
   const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-  if (meta) meta.content = isDark ? '#0f1114' : '#f5f6f7';
+  if (meta) meta.content = isDark ? '#0f1217' : '#f4f6f9';
 }
 
 function parseHash(): { route: RouteId; programId: string | null } {
@@ -151,6 +167,7 @@ async function bootstrap(): Promise<void> {
       ctx.workoutHistory = workoutHistory;
       ctx.weekStates = reconciled.weekStates;
       ctx.prescribedToday = getPrescribedDay(todayISO, profile, reconciled.weekStates);
+      updateHeaderBadge();
     },
     setActiveMinimumMode: (enabled: boolean) => {
       activeMinimumMode = enabled;
@@ -169,7 +186,10 @@ async function bootstrap(): Promise<void> {
             : active;
     return NAV_ITEMS.map(
       (item) =>
-        `<button class="nav-btn" data-route="${item.id}" ${item.id === activeTab ? 'aria-current="page"' : ''}>${item.label}</button>`,
+        `<button class="nav-btn" data-route="${item.id}" ${item.id === activeTab ? 'aria-current="page"' : ''}>
+          <span class="nav-icon">${item.icon}</span>
+          <span class="nav-label">${item.label}</span>
+        </button>`,
     ).join('');
   }
 
@@ -178,24 +198,36 @@ async function bootstrap(): Promise<void> {
       <header class="top-bar">
         <div class="top-bar-inner">
           <div class="brand-block">
-            <span class="brand-name">Saitama Coach</span>
-            <span class="brand-sub">Home Workout & AI Form Coach</span>
+            <span class="brand-name">HOME WORKOUT</span>
+            <span class="brand-sub">Saitama Coach &bull; AI Posture</span>
           </div>
-          <nav class="desktop-nav" aria-label="Primary navigation" id="desktop-nav"></nav>
-          <button id="quick-theme-btn" class="btn btn-sm" aria-label="Toggle theme">Theme</button>
+          <div class="top-bar-actions">
+            <span id="header-done-pill" class="header-stat-pill tabular">0 done</span>
+            <button id="quick-theme-btn" class="btn btn-sm btn-pill" aria-label="Toggle theme">Theme</button>
+          </div>
         </div>
       </header>
       <main id="main-outlet" class="main-content"></main>
-      <nav class="bottom-nav bottom-nav-4" aria-label="Mobile navigation" id="bottom-nav"></nav>
+      <nav class="bottom-nav bottom-nav-4" aria-label="Primary navigation" id="bottom-nav"></nav>
     </div>
   `;
 
-  const desktopNav = appEl.querySelector<HTMLElement>('#desktop-nav')!;
   const bottomNav = appEl.querySelector<HTMLElement>('#bottom-nav')!;
   const outlet = appEl.querySelector<HTMLElement>('#main-outlet')!;
+  const headerDonePill = appEl.querySelector<HTMLElement>('#header-done-pill');
+
+  function updateHeaderBadge(): void {
+    if (!headerDonePill) return;
+    const totalDone =
+      Object.values(ctx.dayLogs).filter(
+        (l) => l.status === 'completed' || l.status === 'completed_minimum',
+      ).length + ctx.workoutHistory.length;
+    headerDonePill.textContent = `${totalDone} done`;
+  }
+  updateHeaderBadge();
 
   function bindNav(): void {
-    for (const btn of appEl!.querySelectorAll<HTMLButtonElement>('[data-route]')) {
+    for (const btn of bottomNav.querySelectorAll<HTMLButtonElement>('[data-route]')) {
       btn.addEventListener('click', () => {
         const route = btn.dataset['route'] as RouteId | undefined;
         if (route) ctx.navigate(route);
@@ -209,7 +241,6 @@ async function bootstrap(): Promise<void> {
     discoverCtrl.dispose();
     programCtrl.dispose();
 
-    desktopNav.innerHTML = buildNavButtons(currentRoute);
     bottomNav.innerHTML = buildNavButtons(currentRoute);
     bindNav();
 

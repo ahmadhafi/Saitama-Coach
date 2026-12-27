@@ -19,6 +19,7 @@ export interface WorkoutProgram {
   id: string;
   title: string;
   subtitle: string;
+  image: string;
   daysTotal: number;
   durationMins: number;
   category: Exclude<ChallengeCategory, 'All'>;
@@ -34,7 +35,8 @@ export const WORKOUT_PROGRAMS: ReadonlyArray<WorkoutProgram> = [
   {
     id: 'dumbbell_ripped_30',
     title: 'Get Ripped With Dumbbell',
-    subtitle: '30-day hypertrophy & strength progression using adjustable dumbbells up to 20 kg.',
+    subtitle: '30-day strength & lean muscle plan using your 20 kg adjustable dumbbells.',
+    image: './images/challenge-dumbbell.jpg',
     daysTotal: 30,
     durationMins: 26,
     category: 'Build Muscle',
@@ -150,6 +152,7 @@ export const WORKOUT_PROGRAMS: ReadonlyArray<WorkoutProgram> = [
     id: 'belly_fat_14',
     title: 'Intense Belly Fat Burn',
     subtitle: '14-day high-output core & metabolic circuit with AI posture checks.',
+    image: './images/challenge-abs.jpg',
     daysTotal: 14,
     durationMins: 16,
     category: 'Lose Weight',
@@ -236,6 +239,7 @@ export const WORKOUT_PROGRAMS: ReadonlyArray<WorkoutProgram> = [
     id: 'full_body_shred_28',
     title: 'Full Body Shred',
     subtitle: '28-day Saitama-aligned full body bodyweight conditioning.',
+    image: './images/challenge-fullbody.jpg',
     daysTotal: 28,
     durationMins: 20,
     category: 'Full Body',
@@ -307,6 +311,7 @@ export const WORKOUT_PROGRAMS: ReadonlyArray<WorkoutProgram> = [
     id: 'lower_body_28',
     title: 'Lower Body Challenge',
     subtitle: '28-day leg strength & running durability builder.',
+    image: './images/challenge-lowerbody.jpg',
     daysTotal: 28,
     durationMins: 22,
     category: 'Build Muscle',
@@ -376,6 +381,7 @@ export const WORKOUT_PROGRAMS: ReadonlyArray<WorkoutProgram> = [
     id: 'abs_beginner',
     title: 'Abs Beginner',
     subtitle: 'Foundational core control and sit-up form.',
+    image: './images/challenge-abs.jpg',
     daysTotal: 1,
     durationMins: 13,
     category: 'Lose Weight',
@@ -422,6 +428,7 @@ export const WORKOUT_PROGRAMS: ReadonlyArray<WorkoutProgram> = [
     id: 'abs_intermediate',
     title: 'Abs Intermediate',
     subtitle: 'Higher volume sit-ups, planks, and oblique stability.',
+    image: './images/challenge-abs.jpg',
     daysTotal: 1,
     durationMins: 20,
     category: 'Lose Weight',
@@ -468,6 +475,7 @@ export const WORKOUT_PROGRAMS: ReadonlyArray<WorkoutProgram> = [
     id: 'arm_beginner',
     title: 'Arm & Shoulder Strength',
     subtitle: 'Strict overhead press, rows, and push-up lockout.',
+    image: './images/focus-arm.jpg',
     daysTotal: 1,
     durationMins: 15,
     category: 'Build Muscle',
@@ -515,6 +523,7 @@ export const WORKOUT_PROGRAMS: ReadonlyArray<WorkoutProgram> = [
     id: 'chest_beginner',
     title: 'Chest Builder',
     subtitle: 'Strict push-ups and dumbbell floor press.',
+    image: './images/challenge-dumbbell.jpg',
     daysTotal: 1,
     durationMins: 14,
     category: 'Build Muscle',
@@ -551,6 +560,7 @@ export const WORKOUT_PROGRAMS: ReadonlyArray<WorkoutProgram> = [
     id: 'leg_beginner',
     title: 'Leg Foundation',
     subtitle: 'Full-depth squats, reverse lunges, and hip hinges.',
+    image: './images/challenge-lowerbody.jpg',
     daysTotal: 1,
     durationMins: 18,
     category: 'Build Muscle',
@@ -599,6 +609,7 @@ export const WORKOUT_PROGRAMS: ReadonlyArray<WorkoutProgram> = [
     id: 'full_body_beginner',
     title: 'Full Body Starter',
     subtitle: 'Balanced 15-minute beginner circuit with AI form checks.',
+    image: './images/challenge-fullbody.jpg',
     daysTotal: 1,
     durationMins: 15,
     category: 'Full Body',

@@ -88,16 +88,20 @@ export class ProgramDetailController {
     container.innerHTML = `
       <div class="stack">
         <div class="hw-hero tone-${program.cardTone}">
-          <div class="row-between">
-            <button id="btn-prog-back" class="btn btn-sm">Back</button>
-            <span class="small" style="opacity:0.9">${program.equipment}</span>
+          <img class="hw-card-bg" src="${program.image}" alt="${program.title}" />
+          <div class="hw-card-scrim"></div>
+          <div class="hw-card-content">
+            <div class="row-between">
+              <button id="btn-prog-back" class="btn btn-sm btn-pill hw-ghost-btn">&larr; Back</button>
+              <span class="small" style="color:rgba(255,255,255,0.9)">${program.equipment}</span>
+            </div>
+            <div style="margin-top:12px">
+              <div class="hw-hero-kicker">${program.isChallenge ? `DAY ${dayNum} OF ${program.daysTotal}` : program.bodyFocus ?? program.category}</div>
+              <h1 style="margin:3px 0 4px;color:#fff">${program.title}</h1>
+              <div class="small tabular" style="color:rgba(255,255,255,0.9)">${program.durationMins} mins &nbsp;&bull;&nbsp; ${program.exercises.length} Exercises</div>
+            </div>
+            <button id="btn-prog-start-top" class="btn btn-primary btn-full" style="margin-top:10px">Start Workout</button>
           </div>
-          <div style="margin-top:14px">
-            <div class="hw-hero-kicker">${program.isChallenge ? `DAY ${dayNum} OF ${program.daysTotal}` : program.bodyFocus ?? program.category}</div>
-            <h1 style="margin:2px 0 4px;color:#fff">${program.title}</h1>
-            <div class="small tabular" style="opacity:0.9">${program.durationMins} mins &nbsp;|&nbsp; ${program.exercises.length} Exercises</div>
-          </div>
-          <button id="btn-prog-start-top" class="btn btn-primary btn-full" style="margin-top:14px">Start Workout</button>
         </div>
 
         <div class="panel stack-sm">

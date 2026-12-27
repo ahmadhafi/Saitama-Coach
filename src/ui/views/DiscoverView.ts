@@ -33,10 +33,10 @@ export class DiscoverViewController {
       <div class="panel stack-sm">
         <div class="kicker">Discover Programs & Tools</div>
         <div class="scroll-strip">
-          <button class="btn btn-sm ${this.subTab === 'challenges' ? 'btn-active' : ''}" data-disc-tab="challenges">Challenges</button>
-          <button class="btn btn-sm ${this.subTab === 'ai_coach' ? 'btn-active' : ''}" data-disc-tab="ai_coach">AI Form Coach</button>
-          <button class="btn btn-sm ${this.subTab === 'plan' ? 'btn-active' : ''}" data-disc-tab="plan">2027 Plan (.ics)</button>
-          <button class="btn btn-sm ${this.subTab === 'runs' ? 'btn-active' : ''}" data-disc-tab="runs">Runs & GPX</button>
+          <button class="pill-tab ${this.subTab === 'challenges' ? 'is-active' : ''}" data-disc-tab="challenges">Challenges</button>
+          <button class="pill-tab ${this.subTab === 'ai_coach' ? 'is-active' : ''}" data-disc-tab="ai_coach">AI Form Coach</button>
+          <button class="pill-tab ${this.subTab === 'plan' ? 'is-active' : ''}" data-disc-tab="plan">2027 Plan (.ics)</button>
+          <button class="pill-tab ${this.subTab === 'runs' ? 'is-active' : ''}" data-disc-tab="runs">Runs & GPX</button>
         </div>
       </div>
     `;
@@ -75,7 +75,7 @@ export class DiscoverViewController {
         <div class="scroll-strip">
           ${CATEGORIES.map(
             (cat) =>
-              `<button class="btn btn-sm ${cat === this.category ? 'btn-active' : ''}" data-cat="${cat}">${cat}</button>`,
+              `<button class="pill-tab ${cat === this.category ? 'is-active' : ''}" data-cat="${cat}">${cat}</button>`,
           ).join('')}
         </div>
 
@@ -84,14 +84,18 @@ export class DiscoverViewController {
             .map((p) => {
               const day = ctx.profile.challengeProgress?.[p.id] ?? 1;
               return `
-                <div class="hw-challenge-card tone-${p.cardTone}" style="min-width:0;width:100%">
-                  <div>
-                    <div class="hw-hero-kicker">${p.isChallenge ? `${p.daysTotal} DAYS` : p.bodyFocus ?? p.category} &nbsp;|&nbsp; ${p.equipment}</div>
-                    <div class="hw-card-title">${p.title}</div>
-                    <p class="small" style="margin:6px 0 0;opacity:0.9">${p.subtitle}</p>
-                    <div class="small tabular" style="margin-top:8px;opacity:0.85">${p.durationMins} mins &nbsp;&bull;&nbsp; ${p.exercises.length} Exercises</div>
+                <div class="hw-challenge-card tone-${p.cardTone}" style="min-width:0;max-width:none;width:100%">
+                  <img class="hw-card-bg" src="${p.image}" alt="${p.title}" loading="lazy" />
+                  <div class="hw-card-scrim"></div>
+                  <div class="hw-card-content">
+                    <div>
+                      <div class="hw-hero-kicker">${p.isChallenge ? `${p.daysTotal} DAYS` : p.bodyFocus ?? p.category} &nbsp;|&nbsp; ${p.equipment}</div>
+                      <div class="hw-card-title">${p.title}</div>
+                      <p class="hw-card-sub">${p.subtitle}</p>
+                      <div class="small tabular" style="margin-top:8px;color:rgba(255,255,255,0.88)">${p.durationMins} mins &nbsp;&bull;&nbsp; ${p.exercises.length} Exercises</div>
+                    </div>
+                    <button class="hw-card-cta hw-card-cta-full" data-open-prog="${p.id}">${p.isChallenge ? `START DAY ${day}` : 'START WORKOUT'} &rarr;</button>
                   </div>
-                  <button class="hw-card-cta" data-open-prog="${p.id}">${p.isChallenge ? `START DAY ${day}` : 'START WORKOUT'} &rarr;</button>
                 </div>
               `;
             })

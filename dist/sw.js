@@ -1,4 +1,4 @@
-const CACHE_NAME = 'saitama-project-v5';
+const CACHE_NAME = 'saitama-project-v6';
 
 const APP_SHELL = [
   './',
@@ -6,6 +6,12 @@ const APP_SHELL = [
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',
+  './images/challenge-dumbbell.jpg',
+  './images/challenge-abs.jpg',
+  './images/challenge-fullbody.jpg',
+  './images/challenge-lowerbody.jpg',
+  './images/focus-arm.jpg',
+  './images/hero-saitama.jpg',
   './wasm/pose_biomechanics.wasm',
   './mediapipe/models/pose_landmarker_full.task',
   './mediapipe/wasm/vision_wasm_internal.js',
