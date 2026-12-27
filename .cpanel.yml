@@ -1,9 +1,6 @@
 ---
 deployment:
   tasks:
-    # Static site files are copied to public_html so the app always loads.
-    # /api/* is handled by the Node.js app (Setup Node.js App) when it is running.
-    # NEVER copy .htaccess here: it would overwrite the cPanel Passenger block.
     - export DEPLOYPATH=/home/coachsai/public_html/
     - /bin/mkdir -p $DEPLOYPATH
     - /bin/rm -rf ${DEPLOYPATH}assets ${DEPLOYPATH}mediapipe/models ${DEPLOYPATH}wasm
