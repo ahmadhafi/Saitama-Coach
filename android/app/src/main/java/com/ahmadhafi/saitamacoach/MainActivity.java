@@ -50,6 +50,7 @@ public class MainActivity extends Activity {
 
     private static final String PREFS_NAME = "saitama_coach_prefs";
     private static final String KEY_SERVER_URL = "server_url";
+    private static final String DEFAULT_SERVER_URL = "https://www.coachsaitama.my.id";
     private static final int REQ_CAMERA = 1001;
     private static final int REQ_FILE_CHOOSER = 1002;
 
@@ -390,7 +391,7 @@ public class MainActivity extends Activity {
 
     private String getSavedServerUrl() {
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-        return prefs.getString(KEY_SERVER_URL, null);
+        return prefs.getString(KEY_SERVER_URL, DEFAULT_SERVER_URL);
     }
 
     private void saveServerUrl(String url) {
