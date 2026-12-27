@@ -23,16 +23,22 @@ function copyWasmFiles() {
     throw new Error(`MediaPipe WASM source directory not found: ${wasmSrcDir}`);
   }
   ensureDir(wasmDestDir);
+  // Remove stale/unused files (e.g. mask_tracker_wasm_*) so cPanel zip stays lean
+  for (const existing of fs.readdirSync(wasmDestDir)) {
+    if (!existing.startsWith('vision_wasm_')) {
+      fs.unlinkSync(path.join(wasmDestDir, existing));
+    }
+  }
   const entries = fs.readdirSync(wasmSrcDir, { withFileTypes: true });
   let copied = 0;
   for (const entry of entries) {
-    if (!entry.isFile()) continue;
+    if (!entry.isFile() || !entry.name.startsWith('vision_wasm_')) continue;
     const src = path.join(wasmSrcDir, entry.name);
     const dest = path.join(wasmDestDir, entry.name);
     fs.copyFileSync(src, dest);
     copied += 1;
   }
-  console.log(`[setup-mediapipe] Copied ${copied} WASM runtime files to public/mediapipe/wasm/`);
+  console.log(`[setup-mediapipe] Copied ${copied} vision WASM runtime files to public/mediapipe/wasm/`);
 }
 
 async function downloadModelIfMissing() {
