@@ -95,6 +95,11 @@ async function bootstrap(): Promise<void> {
   await store.init();
   const syncClient = new SyncClient();
   const voiceCoach = new VoiceCoach();
+  const unlockAudioOnce = () => {
+    voiceCoach.unlock();
+    window.removeEventListener('pointerdown', unlockAudioOnce);
+  };
+  window.addEventListener('pointerdown', unlockAudioOnce, { passive: true });
 
   const syncStatus = await syncClient.checkHealth();
   if (syncStatus.available && syncStatus.signedIn) {

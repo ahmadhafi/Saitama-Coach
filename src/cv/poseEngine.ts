@@ -1,4 +1,5 @@
 import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
+import { PoseSmoother } from './math';
 import { initRustBiomechanics, isRustWasmReady, rustSmoothLandmarks } from './rustWasm';
 import type { NormalizedLandmark } from './types';
 
@@ -32,6 +33,7 @@ export class LocalPoseEngine {
   private running = false;
   private facingMode: 'user' | 'environment' = 'user';
   private wakeLock: WakeLockSentinel | null = null;
+  private worldSmoother = new PoseSmoother(1.2, 0.04, 1.0);
 
   private onLandmarks:
     | ((
@@ -90,9 +92,9 @@ export class LocalPoseEngine {
     const commonOpts = {
       runningMode: 'VIDEO' as const,
       numPoses: 1,
-      minPoseDetectionConfidence: 0.45,
-      minPosePresenceConfidence: 0.45,
-      minTrackingConfidence: 0.45,
+      minPoseDetectionConfidence: 0.55,
+      minPosePresenceConfidence: 0.55,
+      minTrackingConfidence: 0.55,
     };
 
     try {
@@ -264,13 +266,16 @@ export class LocalPoseEngine {
         : null;
 
       const firstWorld = result.worldLandmarks?.[0] ?? null;
-      const worldLandmarks: NormalizedLandmark[] | null = firstWorld
+      const rawWorldLandmarks: NormalizedLandmark[] | null = firstWorld
         ? firstWorld.map((lm) => ({
             x: lm.x,
             y: lm.y,
             z: lm.z,
             visibility: lm.visibility ?? 1,
           }))
+        : null;
+      const worldLandmarks = rawWorldLandmarks
+        ? this.worldSmoother.smooth(rawWorldLandmarks, t0)
         : null;
 
       this.onLandmarks?.(
@@ -293,6 +298,7 @@ export class LocalPoseEngine {
 
   stop(): void {
     this.running = false;
+    this.worldSmoother.reset();
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;

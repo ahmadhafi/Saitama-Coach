@@ -214,6 +214,7 @@ export class CameraCoachPanel {
       this.latestLandmarks = null;
       this.cameraError = null;
       this.mode = 'active';
+      this.opts.voiceCoach.unlock();
       this.opts.voiceCoach.resetCooldowns();
       this.render();
       window.scrollTo({ top: 0 });
@@ -390,6 +391,13 @@ export class CameraCoachPanel {
     this.opts.container.querySelector('#btn-toggle-voice')?.addEventListener('click', (e) => {
       const next = !this.opts.voiceCoach.isEnabled();
       this.opts.voiceCoach.setEnabled(next);
+      if (next) {
+        this.opts.voiceCoach.unlock();
+        this.opts.voiceCoach.announce(
+          { key: `voice_on_${Date.now()}`, priority: 'setup', text: 'Voice guide on.' },
+          Date.now(),
+        );
+      }
       const btn = e.currentTarget as HTMLButtonElement;
       btn.textContent = `Voice: ${next ? 'On' : 'Off'}`;
       btn.classList.toggle('btn-active', next);
@@ -499,6 +507,16 @@ export class CameraCoachPanel {
           this.paintOverlay(false);
           if (analysis.voiceCue) {
             this.opts.voiceCoach.announce(analysis.voiceCue, Date.now());
+          } else if (analysis.activeFaults.length > 0) {
+            const fault = analysis.activeFaults[0]!;
+            this.opts.voiceCoach.announce(
+              {
+                key: `live_fault_${fault.code}`,
+                priority: 'correction',
+                text: fault.voiceCue,
+              },
+              Date.now(),
+            );
           }
         },
       });
@@ -547,6 +565,7 @@ export class CameraCoachPanel {
   }
 
   private runSimulation(preset: SimulationPreset): void {
+    this.opts.voiceCoach.unlock();
     this.stopSimLoop();
     this.isSimulating = true;
 
@@ -578,6 +597,16 @@ export class CameraCoachPanel {
       this.paintOverlay(true);
       if (analysis.voiceCue) {
         this.opts.voiceCoach.announce(analysis.voiceCue, Date.now());
+      } else if (analysis.activeFaults.length > 0) {
+        const fault = analysis.activeFaults[0]!;
+        this.opts.voiceCoach.announce(
+          {
+            key: `live_fault_${fault.code}`,
+            priority: 'correction',
+            text: fault.voiceCue,
+          },
+          Date.now(),
+        );
       }
       if (t < 1) {
         this.simRaf = requestAnimationFrame(tick);
