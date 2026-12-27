@@ -37,7 +37,23 @@ export function renderSettingsView(
             <button id="btn-settings-signout" class="btn btn-sm btn-pill">Sign Out / Switch Account</button>
             <span id="sync-status-msg" class="small muted"></span>
           </div>
+          <details>
+            <summary class="small">Change password</summary>
+            <div class="stack-sm" style="margin-top:8px">
+              <input id="pw-old" class="input" type="password" placeholder="Current password" autocomplete="current-password" />
+              <input id="pw-new" class="input" type="password" placeholder="New password (min 6)" autocomplete="new-password" />
+              <button id="btn-pw-save" class="btn btn-sm btn-pill">Save Password</button>
+              <span id="pw-msg" class="small muted"></span>
+            </div>
+          </details>
         </div>
+        ${sync.user.isAdmin ? `
+        <div class="panel stack-sm">
+          <div class="kicker">Admin</div>
+          <h2 style="margin:0">Members</h2>
+          <p class="small muted" style="margin:0">Approve new sign-ups, rename members, or set a new password for anyone who forgot theirs.</p>
+          <div id="admin-list" class="stack-sm small muted">Loading...</div>
+        </div>` : ''}
       `
       : `
         <div class="panel stack-sm">
@@ -185,6 +201,74 @@ export function renderSettingsView(
     if (msgEl) msgEl.textContent = ok ? 'Synced cleanly.' : 'Sync failed (offline).';
     renderSettingsView(container, ctx, applyTheme, onRequireAuth);
   });
+
+  container.querySelector('#btn-pw-save')?.addEventListener('click', async () => {
+    const o = container.querySelector<HTMLInputElement>('#pw-old')?.value ?? '';
+    const n = container.querySelector<HTMLInputElement>('#pw-new')?.value ?? '';
+    const r = await ctx.syncClient.changePassword(o, n);
+    const m = container.querySelector('#pw-msg');
+    if (m) m.textContent = r.ok ? 'Password changed.' : (r.error ?? 'Failed.');
+  });
+
+  const adminList = container.querySelector<HTMLElement>('#admin-list');
+  if (adminList) {
+    const esc = (t: string) => t.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+    const loadAdmin = async () => {
+      const users = await ctx.syncClient.adminListUsers();
+      if (!users) {
+        adminList.textContent = 'Could not load members.';
+        return;
+      }
+      adminList.innerHTML = users
+        .map(
+          (u) => `
+        <div class="panel stack-sm" data-uid="${u.id}">
+          <div class="row-between">
+            <strong>${esc(u.displayName)} <span class="muted">@${esc(u.username)}${u.isAdmin ? ' (admin)' : ''}</span></strong>
+            <span>${u.pending ? 'Pending' : 'Active'}</span>
+          </div>
+          <div class="row">
+            ${u.pending ? '<button class="btn btn-primary btn-sm" data-act="approve">Approve</button>' : ''}
+            ${u.id !== sync.user?.id ? `<button class="btn btn-sm btn-pill" data-act="reject">${u.pending ? 'Reject' : 'Remove'}</button>` : ''}
+          </div>
+          <details>
+            <summary class="small">Recover / edit</summary>
+            <div class="stack-sm" style="margin-top:8px">
+              <input class="input" data-f="username" placeholder="New username (optional)" autocapitalize="none" />
+              <input class="input" data-f="displayName" placeholder="New display name (optional)" />
+              <input class="input" data-f="newPassword" type="text" placeholder="New password (optional)" />
+              <button class="btn btn-sm btn-pill" data-act="update">Save Changes</button>
+              <span class="small muted" data-msg></span>
+            </div>
+          </details>
+        </div>`,
+        )
+        .join('');
+      adminList.querySelectorAll<HTMLButtonElement>('button[data-act]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const card = btn.closest<HTMLElement>('[data-uid]');
+          if (!card) return;
+          const id = card.dataset.uid ?? '';
+          const act = btn.dataset.act as 'approve' | 'reject' | 'update';
+          if (act === 'reject' && !confirm('Remove this account? Their data stays on the server but they cannot sign in.')) return;
+          const val = (f: string) => card.querySelector<HTMLInputElement>(`[data-f="${f}"]`)?.value.trim() ?? '';
+          const r = await ctx.syncClient.adminAction(
+            act,
+            act === 'update'
+              ? { id, username: val('username'), displayName: val('displayName'), newPassword: val('newPassword') }
+              : { id },
+          );
+          if (!r.ok) {
+            const msg = card.querySelector('[data-msg]');
+            if (msg) msg.textContent = r.error ?? 'Failed.';
+            return;
+          }
+          await loadAdmin();
+        });
+      });
+    };
+    void loadAdmin();
+  }
 
   container.querySelector('#btn-settings-signout')?.addEventListener('click', async () => {
     await ctx.syncClient.signOut(ctx.store);

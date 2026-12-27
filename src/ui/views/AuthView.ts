@@ -13,6 +13,7 @@ export function renderAuthView(
   const status = ctx.syncClient.getStatus();
   let mode: 'login' | 'register' = status.hasUsers ? 'login' : 'register';
   let errorMsg = '';
+  let infoMsg = '';
   let busy = false;
 
   const paint = () => {
@@ -54,6 +55,7 @@ export function renderAuthView(
               <input id="auth-password" class="input" type="password" minlength="6" maxlength="72" placeholder="Minimum 6 characters" autocomplete="${mode === 'register' ? 'new-password' : 'current-password'}" required />
             </div>
 
+            ${infoMsg ? `<div class="panel small">${infoMsg}</div>` : ''}
             ${errorMsg ? `<div class="panel-fault small">${errorMsg}</div>` : ''}
 
             <button id="auth-submit-btn" type="submit" class="btn btn-primary btn-full" ${busy ? 'disabled' : ''}>
@@ -64,8 +66,8 @@ export function renderAuthView(
           <p class="small muted" style="text-align:center;margin:4px 0 0">
             ${
               mode === 'register'
-                ? 'Each person creates their own account so workouts, weights, and streaks stay separate.'
-                : 'Sign in with your own username and password to sync across phone and tablet.'
+                ? 'The first account on this server becomes the admin. Every later account needs admin approval before it can sign in.'
+                : 'Forgot your password or username? Ask the admin to reset it in Settings.'
             }
           </p>
 
@@ -79,6 +81,7 @@ export function renderAuthView(
     container.querySelector('#auth-tab-login')?.addEventListener('click', () => {
       mode = 'login';
       errorMsg = '';
+      infoMsg = '';
       paint();
     });
     container.querySelector('#auth-tab-register')?.addEventListener('click', () => {
@@ -110,6 +113,12 @@ export function renderAuthView(
           : await ctx.syncClient.login(username, password, ctx.store);
 
       busy = false;
+      if (res.ok && 'pending' in res && res.pending) {
+        mode = 'login';
+        infoMsg = 'Account created. Ask the admin to approve it, then sign in.';
+        paint();
+        return;
+      }
       if (!res.ok) {
         errorMsg = res.error ?? 'Authentication failed.';
         paint();

@@ -16,6 +16,12 @@ export interface AuthUser {
   id: string;
   username: string;
   displayName: string;
+  isAdmin?: boolean;
+}
+
+export interface AdminUserRow extends AuthUser {
+  pending: boolean;
+  createdAtISO?: string;
 }
 
 export interface PartnerProgressSummary {
@@ -258,7 +264,7 @@ export class SyncClient {
     displayName: string,
     password: string,
     store: CoachStore,
-  ): Promise<{ ok: boolean; error?: string }> {
+  ): Promise<{ ok: boolean; error?: string; pending?: boolean }> {
     try {
       const res = await fetch(this.apiUrl('auth/register'), {
         method: 'POST',
@@ -270,7 +276,9 @@ export class SyncClient {
         token?: string;
         user?: AuthUser;
         error?: string;
+        pending?: boolean;
       };
+      if (res.ok && data.pending) return { ok: true, pending: true };
       if (!res.ok || !data.token || !data.user) {
         return { ok: false, error: data.error ?? 'Could not create account.' };
       }
@@ -437,6 +445,49 @@ export class SyncClient {
     } catch {
       this.status.lastError = 'Offline — saved locally on this device.';
       return false;
+    }
+  }
+
+  private authHeaders(): Record<string, string> {
+    return { 'Content-Type': 'application/json', Authorization: `Bearer ${this.getToken() ?? ''}` };
+  }
+
+  async changePassword(oldPassword: string, newPassword: string): Promise<{ ok: boolean; error?: string }> {
+    return this.postJson('auth/password', { oldPassword, newPassword });
+  }
+
+  async adminListUsers(): Promise<AdminUserRow[] | null> {
+    try {
+      const res = await fetch(this.apiUrl('admin/users'), {
+        headers: this.authHeaders(),
+        cache: 'no-store',
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as { users?: AdminUserRow[] };
+      return data.users ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  async adminAction(
+    action: 'approve' | 'reject' | 'update',
+    body: { id: string; username?: string; displayName?: string; newPassword?: string },
+  ): Promise<{ ok: boolean; error?: string }> {
+    return this.postJson(`admin/${action}`, body);
+  }
+
+  private async postJson(path: string, body: unknown): Promise<{ ok: boolean; error?: string }> {
+    try {
+      const res = await fetch(this.apiUrl(path), {
+        method: 'POST',
+        headers: this.authHeaders(),
+        body: JSON.stringify(body),
+      });
+      const data = (await res.json()) as { error?: string };
+      return res.ok ? { ok: true } : { ok: false, error: data.error ?? 'Request failed.' };
+    } catch {
+      return { ok: false, error: 'Server unreachable.' };
     }
   }
 

@@ -79,6 +79,31 @@ function loadUsersDb() {
   return fresh;
 }
 
+function publicUser(u) {
+  return { id: u.id, username: u.username, displayName: u.displayName, isAdmin: u.role === 'admin' };
+}
+
+function isApproved(u) {
+  return u.status !== 'pending';
+}
+
+function requireAdmin(req, res, usersDb) {
+  const user = authenticateRequest(req, usersDb);
+  if (!user) {
+    sendJson(res, 401, { error: 'Please sign in.' });
+    return null;
+  }
+  if (user.role !== 'admin') {
+    sendJson(res, 403, { error: 'Admin only.' });
+    return null;
+  }
+  return user;
+}
+
+function validateUsername(u) {
+  return /^[a-z0-9._-]{3,24}$/.test(u);
+}
+
 function hashPassword(password, saltHex) {
   return crypto.scryptSync(String(password), saltHex, 64).toString('hex');
 }
@@ -396,11 +421,17 @@ function authenticateRequest(req, usersDb) {
   const decoded = verifyToken(token, usersDb.jwtSecret);
   if (!decoded) return null;
   const user = usersDb.users.find((u) => u.id === decoded.sub);
-  return user || null;
+  return user && isApproved(user) ? user : null;
 }
 
 async function handleApi(req, res, pathname, urlObj) {
   const usersDb = loadUsersDb();
+  // Migration: accounts created before roles existed -> oldest account becomes admin.
+  if (usersDb.users.length > 0 && !usersDb.users.some((u) => u.role === 'admin')) {
+    usersDb.users[0].role = 'admin';
+    usersDb.users[0].status = 'approved';
+    writeJsonAtomic(USERS_FILE, usersDb);
+  }
 
   if (req.method === 'GET' && pathname === '/api/health') {
     return sendJson(res, 200, {
@@ -408,6 +439,7 @@ async function handleApi(req, res, pathname, urlObj) {
       multiUser: true,
       userCount: usersDb.users.length,
       hasUsers: usersDb.users.length > 0,
+      pendingCount: usersDb.users.filter((u) => !isApproved(u)).length,
     });
   }
 
@@ -444,6 +476,8 @@ async function handleApi(req, res, pathname, urlObj) {
     };
 
     const isFirstUser = usersDb.users.length === 0;
+    user.role = isFirstUser ? 'admin' : 'user';
+    user.status = isFirstUser ? 'approved' : 'pending';
     usersDb.users.push(user);
     writeJsonAtomic(USERS_FILE, usersDb);
 
@@ -455,12 +489,15 @@ async function handleApi(req, res, pathname, urlObj) {
       }
     }
 
+    if (!isApproved(user)) {
+      return sendJson(res, 200, {
+        ok: true,
+        pending: true,
+        message: 'Account created. Ask the admin to approve it, then sign in.',
+      });
+    }
     const token = signToken(user, usersDb.jwtSecret);
-    return sendJson(res, 200, {
-      ok: true,
-      token,
-      user: { id: user.id, username: user.username, displayName: user.displayName },
-    });
+    return sendJson(res, 200, { ok: true, token, user: publicUser(user) });
   }
 
   if (req.method === 'POST' && pathname === '/api/auth/login') {
@@ -472,13 +509,12 @@ async function handleApi(req, res, pathname, urlObj) {
     if (!user || !verifyPassword(password, user.salt, user.passwordHash)) {
       return sendJson(res, 401, { error: 'Invalid username or password.' });
     }
+    if (!isApproved(user)) {
+      return sendJson(res, 403, { error: 'Waiting for admin approval. Ask the admin to approve your account.' });
+    }
 
     const token = signToken(user, usersDb.jwtSecret);
-    return sendJson(res, 200, {
-      ok: true,
-      token,
-      user: { id: user.id, username: user.username, displayName: user.displayName },
-    });
+    return sendJson(res, 200, { ok: true, token, user: publicUser(user) });
   }
 
   if (req.method === 'GET' && pathname === '/api/auth/me') {
@@ -486,10 +522,80 @@ async function handleApi(req, res, pathname, urlObj) {
     if (!user) {
       return sendJson(res, 401, { error: 'Session expired. Please sign in again.' });
     }
+    return sendJson(res, 200, { ok: true, user: publicUser(user) });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/auth/password') {
+    const user = authenticateRequest(req, usersDb);
+    if (!user) return sendJson(res, 401, { error: 'Please sign in.' });
+    const body = await readBodyJson(req);
+    if (!verifyPassword(String(body.oldPassword || ''), user.salt, user.passwordHash)) {
+      return sendJson(res, 401, { error: 'Current password is wrong.' });
+    }
+    const np = String(body.newPassword || '');
+    if (np.length < 6 || np.length > 72) {
+      return sendJson(res, 400, { error: 'Password must be at least 6 characters.' });
+    }
+    user.salt = crypto.randomBytes(16).toString('hex');
+    user.passwordHash = hashPassword(np, user.salt);
+    writeJsonAtomic(USERS_FILE, usersDb);
+    return sendJson(res, 200, { ok: true });
+  }
+
+  // Admin: list, approve, reject, recover account
+  if (req.method === 'GET' && pathname === '/api/admin/users') {
+    if (!requireAdmin(req, res, usersDb)) return;
     return sendJson(res, 200, {
       ok: true,
-      user: { id: user.id, username: user.username, displayName: user.displayName },
+      users: usersDb.users.map((u) => ({
+        ...publicUser(u),
+        pending: !isApproved(u),
+        createdAtISO: u.createdAtISO,
+      })),
     });
+  }
+
+  if (req.method === 'POST' && pathname.startsWith('/api/admin/')) {
+    const admin = requireAdmin(req, res, usersDb);
+    if (!admin) return;
+    const body = await readBodyJson(req);
+    const target = usersDb.users.find((u) => u.id === String(body.id || ''));
+    if (!target) return sendJson(res, 404, { error: 'User not found.' });
+
+    if (pathname === '/api/admin/approve') {
+      target.status = 'approved';
+      writeJsonAtomic(USERS_FILE, usersDb);
+      return sendJson(res, 200, { ok: true });
+    }
+    if (pathname === '/api/admin/reject') {
+      if (target.id === admin.id) return sendJson(res, 400, { error: 'You cannot remove yourself.' });
+      usersDb.users = usersDb.users.filter((u) => u.id !== target.id);
+      writeJsonAtomic(USERS_FILE, usersDb);
+      return sendJson(res, 200, { ok: true });
+    }
+    if (pathname === '/api/admin/update') {
+      if (body.username !== undefined && body.username !== '') {
+        const nu = String(body.username).trim().toLowerCase();
+        if (!validateUsername(nu)) return sendJson(res, 400, { error: 'Username must be 3-24 characters (letters, numbers, ., _, -).' });
+        if (usersDb.users.some((u) => u.username === nu && u.id !== target.id)) {
+          return sendJson(res, 409, { error: 'That username is already taken.' });
+        }
+        target.username = nu;
+      }
+      if (body.displayName !== undefined && body.displayName !== '') {
+        const dn = String(body.displayName).trim();
+        if (dn.length < 1 || dn.length > 32) return sendJson(res, 400, { error: 'Display name must be 1 to 32 characters.' });
+        target.displayName = dn;
+      }
+      if (body.newPassword !== undefined && body.newPassword !== '') {
+        const np = String(body.newPassword);
+        if (np.length < 6 || np.length > 72) return sendJson(res, 400, { error: 'Password must be at least 6 characters.' });
+        target.salt = crypto.randomBytes(16).toString('hex');
+        target.passwordHash = hashPassword(np, target.salt);
+      }
+      writeJsonAtomic(USERS_FILE, usersDb);
+      return sendJson(res, 200, { ok: true, user: publicUser(target) });
+    }
   }
 
   // Protected per-user state sync
@@ -528,6 +634,7 @@ async function handleApi(req, res, pathname, urlObj) {
         : new Date().toISOString().slice(0, 10);
 
     const members = usersDb.users
+      .filter(isApproved)
       .map((u) => {
         const st = readJsonSafe(userStatePath(u.id));
         return summarizeUserProgress(u, st, todayISO, user.id);
