@@ -1,11 +1,19 @@
 ---
 deployment:
   tasks:
-    # The site is served entirely by the Node.js app (server.cjs via Setup Node.js App).
-    # Do NOT copy files or .htaccess into public_html: that overwrites the Passenger
-    # .htaccess and disconnects the domain from Node (causing /api 404).
+    # Static site files are copied to public_html so the app always loads.
+    # /api/* is handled by the Node.js app (Setup Node.js App) when it is running.
+    # NEVER copy .htaccess here: it would overwrite the cPanel Passenger block.
     - export DEPLOYPATH=/home/coachsai/public_html/
-    - /bin/rm -rf ${DEPLOYPATH}assets ${DEPLOYPATH}icons ${DEPLOYPATH}images ${DEPLOYPATH}mediapipe ${DEPLOYPATH}wasm
-    - /bin/rm -f ${DEPLOYPATH}index.html ${DEPLOYPATH}manifest.webmanifest ${DEPLOYPATH}sw.js
+    - /bin/mkdir -p $DEPLOYPATH
+    - /bin/rm -rf ${DEPLOYPATH}assets ${DEPLOYPATH}mediapipe/models ${DEPLOYPATH}wasm
+    - /bin/cp -f dist/index.html $DEPLOYPATH
+    - /bin/cp -f dist/manifest.webmanifest $DEPLOYPATH
+    - /bin/cp -f dist/sw.js $DEPLOYPATH
+    - /bin/cp -Rf dist/assets $DEPLOYPATH
+    - /bin/cp -Rf dist/icons $DEPLOYPATH
+    - /bin/cp -Rf dist/images $DEPLOYPATH
+    - /bin/cp -Rf dist/mediapipe $DEPLOYPATH
+    - /bin/cp -Rf dist/wasm $DEPLOYPATH
     - /bin/mkdir -p /home/coachsai/repositories/Saitama-Coach/tmp
     - /bin/touch /home/coachsai/repositories/Saitama-Coach/tmp/restart.txt
