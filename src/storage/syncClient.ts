@@ -8,12 +8,59 @@ import type {
 } from '../domain/types';
 import type { CoachStore } from './db';
 
-const TOKEN_STORAGE_KEY = 'saitama_sync_token_v1';
+const TOKEN_STORAGE_KEY = 'saitama_auth_token_v2';
+const USER_STORAGE_KEY = 'saitama_auth_user_v2';
+const LOCAL_OWNER_KEY = 'saitama_local_owner_v2';
+
+export interface AuthUser {
+  id: string;
+  username: string;
+  displayName: string;
+}
+
+export interface PartnerProgressSummary {
+  id: string;
+  username: string;
+  displayName: string;
+  isCurrentUser: boolean;
+  totalWorkouts: number;
+  workoutsThisWeek: number;
+  weeklyGoalDays: number;
+  currentStreakDays: number;
+  totalKcal: number;
+  totalMinutes: number;
+  totalRunKm: number;
+  longestRunKm: number;
+  bestPushups: number;
+  bestSquats: number;
+  bestSitups: number;
+  goalReadinessPct: number;
+  lastWorkoutTitle: string | null;
+  lastActiveDateISO: string | null;
+  updatedAtISO: string | null;
+}
+
+export interface TeamProgressSummary {
+  memberCount: number;
+  combinedWorkouts: number;
+  combinedWorkoutsThisWeek: number;
+  combinedRunKm: number;
+  combinedKcal: number;
+  combinedMinutes: number;
+}
+
+export interface LeaderboardResponse {
+  todayISO: string;
+  team: TeamProgressSummary;
+  members: PartnerProgressSummary[];
+}
 
 export interface SyncServerStatus {
   available: boolean;
-  pinConfigured: boolean;
+  hasUsers: boolean;
+  userCount: number;
   signedIn: boolean;
+  user: AuthUser | null;
   lastSyncedISO: string | null;
   lastError: string | null;
 }
@@ -28,7 +75,8 @@ export interface SyncedStatePayload {
 }
 
 /**
- * Pure merge helper ensuring phone + laptop never overwrite each other's newer records.
+ * Pure merge helper ensuring phone + laptop never overwrite each other's newer records
+ * for the same signed-in user.
  */
 export function mergeClientState(
   local: SyncedStatePayload,
@@ -79,12 +127,19 @@ export function mergeClientState(
 export class SyncClient {
   private status: SyncServerStatus = {
     available: false,
-    pinConfigured: false,
+    hasUsers: false,
+    userCount: 0,
     signedIn: false,
+    user: null,
     lastSyncedISO: null,
     lastError: null,
   };
   private deletedRunIds: string[] = [];
+
+  constructor() {
+    this.status.user = this.getStoredUser();
+    this.status.signedIn = Boolean(this.getToken() && this.status.user);
+  }
 
   private apiUrl(pathSuffix: string): string {
     const base = resolveAppBaseUrl();
@@ -99,17 +154,52 @@ export class SyncClient {
     }
   }
 
-  private setToken(token: string | null): void {
+  private getStoredUser(): AuthUser | null {
     try {
-      if (token) localStorage.setItem(TOKEN_STORAGE_KEY, token);
-      else localStorage.removeItem(TOKEN_STORAGE_KEY);
+      const raw = localStorage.getItem(USER_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as AuthUser;
+      return parsed && parsed.id && parsed.username ? parsed : null;
     } catch {
-      // Ignore private browsing storage restrictions
+      return null;
     }
   }
 
+  private getLocalOwnerId(): string | null {
+    try {
+      return localStorage.getItem(LOCAL_OWNER_KEY);
+    } catch {
+      return null;
+    }
+  }
+
+  private setLocalOwnerId(userId: string | null): void {
+    try {
+      if (userId) localStorage.setItem(LOCAL_OWNER_KEY, userId);
+      else localStorage.removeItem(LOCAL_OWNER_KEY);
+    } catch {
+      // Ignore
+    }
+  }
+
+  private setSession(token: string | null, user: AuthUser | null): void {
+    try {
+      if (token && user) {
+        localStorage.setItem(TOKEN_STORAGE_KEY, token);
+        localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
+      } else {
+        localStorage.removeItem(TOKEN_STORAGE_KEY);
+        localStorage.removeItem(USER_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore private browsing restrictions
+    }
+    this.status.user = user;
+    this.status.signedIn = Boolean(token && user);
+  }
+
   getStatus(): SyncServerStatus {
-    return { ...this.status };
+    return { ...this.status, user: this.status.user ? { ...this.status.user } : null };
   }
 
   markRunDeleted(id: string): void {
@@ -132,15 +222,29 @@ export class SyncClient {
       }
       const data = (await res.json()) as {
         ok?: boolean;
-        pinConfigured?: boolean;
-        updatedAtISO?: string | null;
+        hasUsers?: boolean;
+        userCount?: number;
       };
       this.status.available = Boolean(data.ok);
-      this.status.pinConfigured = Boolean(data.pinConfigured);
-      this.status.signedIn = Boolean(this.getToken()) && this.status.pinConfigured;
-      this.status.lastError = null;
-      if (data.updatedAtISO && !this.status.lastSyncedISO) {
-        this.status.lastSyncedISO = data.updatedAtISO;
+      this.status.hasUsers = Boolean(data.hasUsers);
+      this.status.userCount = Number(data.userCount ?? 0);
+
+      // Verify existing session token if present
+      const token = this.getToken();
+      if (this.status.available && token) {
+        const meRes = await fetch(this.apiUrl('auth/me'), {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+        });
+        if (meRes.ok) {
+          const meData = (await meRes.json()) as { ok?: boolean; user?: AuthUser };
+          if (meData.user) {
+            this.setSession(token, meData.user);
+            this.status.lastError = null;
+          }
+        } else if (meRes.status === 401) {
+          this.setSession(null, null);
+        }
       }
       return this.getStatus();
     } catch {
@@ -149,53 +253,95 @@ export class SyncClient {
     }
   }
 
-  async setupPin(pin: string): Promise<{ ok: boolean; error?: string }> {
+  async register(
+    username: string,
+    displayName: string,
+    password: string,
+    store: CoachStore,
+  ): Promise<{ ok: boolean; error?: string }> {
     try {
-      const res = await fetch(this.apiUrl('auth/setup'), {
+      const res = await fetch(this.apiUrl('auth/register'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pin }),
+        body: JSON.stringify({ username, displayName, password }),
       });
-      const data = (await res.json()) as { ok?: boolean; token?: string; error?: string };
-      if (!res.ok || !data.token) {
-        return { ok: false, error: data.error ?? 'Failed to set PIN.' };
+      const data = (await res.json()) as {
+        ok?: boolean;
+        token?: string;
+        user?: AuthUser;
+        error?: string;
+      };
+      if (!res.ok || !data.token || !data.user) {
+        return { ok: false, error: data.error ?? 'Could not create account.' };
       }
-      this.setToken(data.token);
+      const prevOwner = this.getLocalOwnerId();
+      if (prevOwner && prevOwner !== data.user.id) {
+        await store.clearAllState();
+      }
+      this.setSession(data.token, data.user);
+      this.setLocalOwnerId(data.user.id);
       this.status.available = true;
-      this.status.pinConfigured = true;
-      this.status.signedIn = true;
+      this.status.hasUsers = true;
+      this.status.userCount = Math.max(1, this.status.userCount + 1);
       this.status.lastError = null;
+      await this.pullAndMerge(store);
+      await this.pushNow(store);
       return { ok: true };
     } catch {
-      return { ok: false, error: 'Sync server unreachable.' };
+      return { ok: false, error: 'Server unreachable.' };
     }
   }
 
-  async loginPin(pin: string): Promise<{ ok: boolean; error?: string }> {
+  async login(
+    username: string,
+    password: string,
+    store: CoachStore,
+  ): Promise<{ ok: boolean; error?: string }> {
     try {
       const res = await fetch(this.apiUrl('auth/login'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pin }),
+        body: JSON.stringify({ username, password }),
       });
-      const data = (await res.json()) as { ok?: boolean; token?: string; error?: string };
-      if (!res.ok || !data.token) {
-        return { ok: false, error: data.error ?? 'Incorrect PIN.' };
+      const data = (await res.json()) as {
+        ok?: boolean;
+        token?: string;
+        user?: AuthUser;
+        error?: string;
+      };
+      if (!res.ok || !data.token || !data.user) {
+        return { ok: false, error: data.error ?? 'Invalid username or password.' };
       }
-      this.setToken(data.token);
+
+      // If switching to a different account on this device, clear previous user's local IndexedDB first
+      const prevOwner = this.getLocalOwnerId();
+      const switchedAccount = prevOwner !== data.user.id;
+      if (switchedAccount) {
+        await store.clearAllState();
+      }
+
+      this.setSession(data.token, data.user);
+      this.setLocalOwnerId(data.user.id);
       this.status.available = true;
-      this.status.pinConfigured = true;
-      this.status.signedIn = true;
       this.status.lastError = null;
+
+      await this.pullAndMerge(store);
+      if (!switchedAccount) {
+        await this.pushNow(store);
+      }
       return { ok: true };
     } catch {
-      return { ok: false, error: 'Sync server unreachable.' };
+      return { ok: false, error: 'Server unreachable.' };
     }
   }
 
-  signOut(): void {
-    this.setToken(null);
-    this.status.signedIn = false;
+  async signOut(store?: CoachStore): Promise<void> {
+    this.setSession(null, null);
+    this.setLocalOwnerId(null);
+    this.status.lastSyncedISO = null;
+    if (store) {
+      await store.clearAllState();
+    }
   }
 
   async pullAndMerge(store: CoachStore): Promise<boolean> {
@@ -207,8 +353,8 @@ export class SyncClient {
         cache: 'no-store',
       });
       if (res.status === 401) {
-        this.signOut();
-        this.status.lastError = 'PIN session expired — sign in again to sync.';
+        this.setSession(null, null);
+        this.status.lastError = 'Session expired — sign in again to sync.';
         return false;
       }
       if (!res.ok) return false;
@@ -234,6 +380,7 @@ export class SyncClient {
         data.state,
       );
       await store.importAllState(merged);
+      if (this.status.user) this.setLocalOwnerId(this.status.user.id);
       this.status.signedIn = true;
       this.status.lastSyncedISO = data.state.updatedAtISO ?? new Date().toISOString();
       this.status.lastError = null;
@@ -270,8 +417,8 @@ export class SyncClient {
         }),
       });
       if (res.status === 401) {
-        this.signOut();
-        this.status.lastError = 'PIN session expired — sign in again to sync.';
+        this.setSession(null, null);
+        this.status.lastError = 'Session expired — sign in again to sync.';
         return false;
       }
       if (!res.ok) return false;
@@ -290,6 +437,30 @@ export class SyncClient {
     } catch {
       this.status.lastError = 'Offline — saved locally on this device.';
       return false;
+    }
+  }
+
+  async fetchLeaderboard(todayISO: string): Promise<LeaderboardResponse | null> {
+    const token = this.getToken();
+    if (!this.status.available || !token) return null;
+    try {
+      const res = await fetch(
+        this.apiUrl(`leaderboard?today=${encodeURIComponent(todayISO)}`),
+        {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+        },
+      );
+      if (!res.ok) return null;
+      const data = (await res.json()) as LeaderboardResponse & { ok?: boolean };
+      if (!data.ok || !Array.isArray(data.members)) return null;
+      return {
+        todayISO: data.todayISO,
+        team: data.team,
+        members: data.members,
+      };
+    } catch {
+      return null;
     }
   }
 }

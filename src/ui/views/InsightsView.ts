@@ -114,6 +114,119 @@ function renderWeeklySvgChart(
   `;
 }
 
+import type { LeaderboardResponse } from '../../storage/syncClient';
+
+function renderTogetherSection(
+  board: LeaderboardResponse | null,
+  signedIn: boolean,
+  available: boolean,
+  loading: boolean,
+): string {
+  if (!available) return '';
+  if (!signedIn) {
+    return `
+      <div class="panel stack-sm">
+        <div class="row-between">
+          <div>
+            <div class="kicker">Together — Overall Progress</div>
+            <h2 style="margin:0">Push Each Other</h2>
+          </div>
+          <button id="btn-together-signin" class="btn btn-primary btn-sm">Sign In</button>
+        </div>
+        <p class="small muted" style="margin:0">Sign in with your own account so both of you see each other's weekly sessions, streaks, and Saitama goal progress side by side.</p>
+      </div>
+    `;
+  }
+  if (loading && !board) {
+    return `
+      <div class="panel stack-sm">
+        <div class="kicker">Together — Overall Progress</div>
+        <p class="small muted" style="margin:0">Loading partner progress...</p>
+      </div>
+    `;
+  }
+  if (!board) return '';
+
+  const membersHtml = board.members
+    .map((m, idx) => {
+      const weekPct = Math.min(100, Math.round((m.workoutsThisWeek / Math.max(1, m.weeklyGoalDays)) * 100));
+      return `
+        <div class="together-member-card ${m.isCurrentUser ? 'is-me' : ''}">
+          <div class="row-between">
+            <div class="row" style="gap:8px">
+              <span class="member-rank-pill tabular">#${idx + 1}</span>
+              <div>
+                <div style="font-weight:800;font-size:15px">
+                  ${m.displayName} ${m.isCurrentUser ? '<span class="small accent-text">(You)</span>' : ''}
+                </div>
+                <div class="small muted">@${m.username}${m.lastActiveDateISO ? ` &bull; Last active ${m.lastActiveDateISO}` : ' &bull; Ready to start'}</div>
+              </div>
+            </div>
+            <div style="text-align:right">
+              <div class="tabular" style="font-weight:800;font-size:16px">${m.workoutsThisWeek}/${m.weeklyGoalDays}</div>
+              <div class="small muted">this week</div>
+            </div>
+          </div>
+
+          <div class="progress-track" style="margin:8px 0">
+            <div class="progress-fill" style="width:${weekPct}%"></div>
+          </div>
+
+          <div class="together-stats-row tabular small">
+            <span>Workouts: <strong>${m.totalWorkouts}</strong></span>
+            <span>Streak: <strong>${m.currentStreakDays}d</strong></span>
+            <span>Runs: <strong>${m.totalRunKm} km</strong></span>
+            <span>Kcal: <strong>${m.totalKcal}</strong></span>
+            <span>Goal: <strong>${m.goalReadinessPct}%</strong></span>
+          </div>
+          ${
+            m.lastWorkoutTitle
+              ? `<div class="small muted" style="margin-top:4px">Latest: ${m.lastWorkoutTitle}</div>`
+              : ''
+          }
+        </div>
+      `;
+    })
+    .join('');
+
+  return `
+    <div class="panel stack-sm">
+      <div class="row-between">
+        <div>
+          <div class="kicker">Together — Overall Dashboard</div>
+          <h2 style="margin:0">Team Progress (${board.team.memberCount} ${board.team.memberCount === 1 ? 'Member' : 'Members'})</h2>
+        </div>
+        <button id="btn-refresh-together" class="btn btn-sm btn-pill">Refresh</button>
+      </div>
+
+      <div class="report-top-3 panel-alt" style="padding:10px 8px">
+        <div class="report-top-cell">
+          <div style="font-size:19px;font-weight:800" class="tabular">${board.team.combinedWorkouts}</div>
+          <div class="small muted">Combined Workouts</div>
+        </div>
+        <div class="report-top-cell">
+          <div style="font-size:19px;font-weight:800" class="tabular">${board.team.combinedRunKm} km</div>
+          <div class="small muted">Combined Runs</div>
+        </div>
+        <div class="report-top-cell">
+          <div style="font-size:19px;font-weight:800" class="tabular">${board.team.combinedKcal}</div>
+          <div class="small muted">Combined Kcal</div>
+        </div>
+      </div>
+
+      <div class="stack-sm">
+        ${membersHtml}
+      </div>
+
+      ${
+        board.members.length === 1
+          ? `<p class="small muted" style="margin:2px 0 0">Invite your partner to open the app on their phone and tap <strong>Create Account</strong> — their progress will appear right here automatically.</p>`
+          : ''
+      }
+    </div>
+  `;
+}
+
 export function renderInsightsView(
   container: HTMLElement,
   ctx: AppContext,
@@ -123,6 +236,20 @@ export function renderInsightsView(
   let showWeightForm = false;
   let showBmiForm = false;
   let showAllHistory = false;
+  let leaderboard: LeaderboardResponse | null = null;
+  let loadingBoard = false;
+
+  const loadLeaderboard = async () => {
+    const st = ctx.syncClient.getStatus();
+    if (!st.available || !st.signedIn) return;
+    loadingBoard = true;
+    const data = await ctx.syncClient.fetchLeaderboard(ctx.todayISO);
+    loadingBoard = false;
+    if (data) {
+      leaderboard = data;
+      paint();
+    }
+  };
 
   const paint = () => {
     const ins = computeProgressInsights({
@@ -186,13 +313,13 @@ export function renderInsightsView(
             <h1 style="margin:0">Report</h1>
           </div>
           <div class="row">
-            <button id="tab-dashboard" class="btn btn-sm ${subTab === 'dashboard' ? 'btn-active' : ''}">Dashboard</button>
-            <button id="tab-report" class="btn btn-sm ${subTab === 'report' ? 'btn-active' : ''}">Sunday Report</button>
+            <button id="tab-dashboard" class="btn btn-sm btn-pill ${subTab === 'dashboard' ? 'btn-active' : ''}">Dashboard</button>
+            <button id="tab-report" class="btn btn-sm btn-pill ${subTab === 'report' ? 'btn-active' : ''}">Sunday Report</button>
           </div>
         </div>
         <div class="row-between small muted">
-          <span>Sync: <strong>${sync.available ? (sync.signedIn ? 'Connected to cPanel Server' : 'Server Ready — Sign in with PIN in Settings') : 'Local Device Storage'}</strong></span>
-          ${sync.available && sync.signedIn ? '<button id="btn-sync-now" class="btn btn-sm">Sync Now</button>' : '<button id="btn-open-sync-settings" class="btn btn-sm">Sync Settings</button>'}
+          <span>Account: <strong>${sync.available ? (sync.signedIn && sync.user ? `${sync.user.displayName} (@${sync.user.username})` : 'Not signed in — Sign in in Settings') : 'Local Device Storage'}</strong></span>
+          ${sync.available && sync.signedIn ? '<button id="btn-sync-now" class="btn btn-sm btn-pill">Sync Now</button>' : '<button id="btn-open-sync-settings" class="btn btn-sm btn-pill">Account</button>'}
         </div>
       </div>
     `;
@@ -262,6 +389,8 @@ export function renderInsightsView(
     container.innerHTML = `
       <div class="stack">
         ${headerHtml}
+
+        ${renderTogetherSection(leaderboard, sync.signedIn, sync.available, loadingBoard)}
 
         <!-- Home Workout Top 3 Counters: Workouts | Kcal | Minutes -->
         <div class="panel report-top-3">
@@ -519,13 +648,21 @@ export function renderInsightsView(
     container.querySelector('#btn-open-sync-settings')?.addEventListener('click', () => {
       ctx.navigate('settings');
     });
+    container.querySelector('#btn-together-signin')?.addEventListener('click', () => {
+      ctx.navigate('settings');
+    });
+    container.querySelector('#btn-refresh-together')?.addEventListener('click', () => {
+      void loadLeaderboard();
+    });
     container.querySelector('#btn-sync-now')?.addEventListener('click', async () => {
       await ctx.syncClient.pullAndMerge(ctx.store);
       await ctx.syncClient.pushNow(ctx.store);
       await ctx.refreshState(false);
+      await loadLeaderboard();
       paint();
     });
   }
 
   paint();
+  void loadLeaderboard();
 }

@@ -6,6 +6,7 @@ export function renderSettingsView(
   container: HTMLElement,
   ctx: AppContext,
   applyTheme: (pref: ThemePreference) => void,
+  onRequireAuth?: () => void,
 ): void {
   const p = ctx.profile;
   const sync = ctx.syncClient.getStatus();
@@ -20,40 +21,39 @@ export function renderSettingsView(
   ];
 
   const syncSectionHtml = sync.available
-    ? sync.signedIn
+    ? sync.signedIn && sync.user
       ? `
         <div class="panel stack-sm">
-          <div class="kicker">Cross-Device Server Sync</div>
-          <h2>cPanel Sync Active</h2>
-          <p class="small muted">Connected to your cPanel Node.js server. Workouts, runs, and settings save locally first and auto-sync between your phone and laptop.${sync.lastSyncedISO ? ` Last synced: ${sync.lastSyncedISO.slice(0, 19).replace('T', ' ')}` : ''}</p>
+          <div class="kicker">Account & Partner Sync</div>
+          <div class="row-between">
+            <div>
+              <h2 style="margin:0">${sync.user.displayName}</h2>
+              <div class="small muted">@${sync.user.username} &bull; Synced with cPanel Server${sync.lastSyncedISO ? ` (${sync.lastSyncedISO.slice(0, 16).replace('T', ' ')})` : ''}</div>
+            </div>
+          </div>
+          <p class="small muted" style="margin:0">Your workouts, weights, and runs are stored privately under your account, and your training summary appears on the Together dashboard in Report.</p>
           <div class="row">
             <button id="btn-settings-sync-now" class="btn btn-primary btn-sm">Sync Now</button>
-            <button id="btn-settings-signout" class="btn btn-sm">Sign Out PIN</button>
+            <button id="btn-settings-signout" class="btn btn-sm btn-pill">Sign Out / Switch Account</button>
             <span id="sync-status-msg" class="small muted"></span>
           </div>
         </div>
       `
       : `
         <div class="panel stack-sm">
-          <div class="kicker">Cross-Device Server Sync</div>
-          <h2>${sync.pinConfigured ? 'Sign In With Your PIN' : 'Set Up Your Personal Sync PIN'}</h2>
-          <p class="small muted">${
-            sync.pinConfigured
-              ? 'Enter your personal PIN to sync training logs between this device and your cPanel server.'
-              : 'Create a 4-32 character personal PIN once to protect your training database on cPanel. Use the same PIN on your phone and laptop.'
-          }</p>
+          <div class="kicker">Account & Partner Sync</div>
+          <h2>Sign In or Create Account</h2>
+          <p class="small muted">Sign in with your own username and password so you and your partner each have separate progress and appear on the Together dashboard.</p>
           <div class="row">
-            <input id="sync-pin-input" class="input" type="password" inputmode="numeric" placeholder="Enter PIN (min 4 chars)" style="max-width:240px" />
-            <button id="btn-sync-auth" class="btn btn-primary btn-sm">${sync.pinConfigured ? 'Sign In & Sync' : 'Create PIN & Sync'}</button>
+            <button id="btn-open-auth-screen" class="btn btn-primary btn-sm">Sign In / Create Account</button>
           </div>
-          <div id="sync-status-msg" class="small muted">${sync.lastError ?? ''}</div>
         </div>
       `
     : `
       <div class="panel stack-sm">
         <div class="kicker">Storage Status</div>
         <h2>Local Device Storage (IndexedDB)</h2>
-        <p class="small muted">Your workouts and runs are saved locally on this device. To enable automatic sync between your Android phone and laptop, run <code>server.cjs</code> via cPanel Setup Node.js App (or use JSON Backup Export/Import below).</p>
+        <p class="small muted">Your workouts and runs are saved locally on this device. When connected to your cPanel Node.js server, you can sign in with separate accounts and track progress together.</p>
       </div>
     `;
 
@@ -172,24 +172,8 @@ export function renderSettingsView(
     androidBridge?.changeServerUrl();
   });
 
-  container.querySelector('#btn-sync-auth')?.addEventListener('click', async () => {
-    const pin = container.querySelector<HTMLInputElement>('#sync-pin-input')?.value.trim() ?? '';
-    const msgEl = container.querySelector('#sync-status-msg');
-    if (pin.length < 4) {
-      if (msgEl) msgEl.textContent = 'PIN must be at least 4 characters.';
-      return;
-    }
-    const res = sync.pinConfigured
-      ? await ctx.syncClient.loginPin(pin)
-      : await ctx.syncClient.setupPin(pin);
-    if (!res.ok) {
-      if (msgEl) msgEl.textContent = res.error ?? 'Authentication failed.';
-      return;
-    }
-    await ctx.syncClient.pullAndMerge(ctx.store);
-    await ctx.syncClient.pushNow(ctx.store);
-    await ctx.refreshState(false);
-    renderSettingsView(container, ctx, applyTheme);
+  container.querySelector('#btn-open-auth-screen')?.addEventListener('click', () => {
+    onRequireAuth?.();
   });
 
   container.querySelector('#btn-settings-sync-now')?.addEventListener('click', async () => {
@@ -199,12 +183,14 @@ export function renderSettingsView(
     const ok = await ctx.syncClient.pushNow(ctx.store);
     await ctx.refreshState(false);
     if (msgEl) msgEl.textContent = ok ? 'Synced cleanly.' : 'Sync failed (offline).';
-    renderSettingsView(container, ctx, applyTheme);
+    renderSettingsView(container, ctx, applyTheme, onRequireAuth);
   });
 
-  container.querySelector('#btn-settings-signout')?.addEventListener('click', () => {
-    ctx.syncClient.signOut();
-    renderSettingsView(container, ctx, applyTheme);
+  container.querySelector('#btn-settings-signout')?.addEventListener('click', async () => {
+    await ctx.syncClient.signOut(ctx.store);
+    await ctx.refreshState(false);
+    if (onRequireAuth) onRequireAuth();
+    else renderSettingsView(container, ctx, applyTheme, onRequireAuth);
   });
 
   container.querySelector('#btn-save-settings')?.addEventListener('click', async () => {

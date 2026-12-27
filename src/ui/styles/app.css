@@ -1392,3 +1392,54 @@ p {
   border-radius: 18px;
   padding: 18px;
 }
+
+/* Auth & Together Partner Progress */
+.auth-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 460px;
+  margin: 12px auto 0;
+  width: 100%;
+}
+
+.auth-mode-tabs {
+  display: flex;
+  gap: 8px;
+}
+
+.together-member-card {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+
+.together-member-card.is-me {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.member-rank-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.together-stats-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  color: var(--ink-muted);
+}
+
+.together-stats-row strong {
+  color: var(--ink);
+}

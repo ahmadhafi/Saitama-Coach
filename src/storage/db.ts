@@ -217,6 +217,28 @@ export class CoachStore {
     );
   }
 
+  async clearAllState(): Promise<void> {
+    if (this.memoryFallback || !this.db) {
+      this.memProfile = createDefaultProfile();
+      this.memDayLogs.clear();
+      this.memRuns.clear();
+      this.memWeights.clear();
+      this.memHistory.clear();
+      return;
+    }
+    const tx = this.db.transaction(
+      [STORE_PROFILE, STORE_DAY_LOGS, STORE_RUNS, STORE_WEIGHTS, STORE_HISTORY],
+      'readwrite',
+    );
+    await Promise.all([
+      reqToPromise(tx.objectStore(STORE_PROFILE).clear()),
+      reqToPromise(tx.objectStore(STORE_DAY_LOGS).clear()),
+      reqToPromise(tx.objectStore(STORE_RUNS).clear()),
+      reqToPromise(tx.objectStore(STORE_WEIGHTS).clear()),
+      reqToPromise(tx.objectStore(STORE_HISTORY).clear()),
+    ]);
+  }
+
   async importAllState(payload: {
     profile?: UserProfile | null;
     dayLogs?: Record<string, DayLog> | null;

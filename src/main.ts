@@ -18,6 +18,7 @@ import { getProgramById } from './domain/workouts';
 import { CoachStore } from './storage/db';
 import { SyncClient } from './storage/syncClient';
 import type { AppContext, RouteId } from './ui/context';
+import { renderAuthView } from './ui/views/AuthView';
 import { DiscoverViewController } from './ui/views/DiscoverView';
 import { renderHomeView } from './ui/views/HomeView';
 import { renderInsightsView } from './ui/views/InsightsView';
@@ -215,6 +216,7 @@ async function bootstrap(): Promise<void> {
   const bottomNav = appEl.querySelector<HTMLElement>('#bottom-nav')!;
   const outlet = appEl.querySelector<HTMLElement>('#main-outlet')!;
   const headerDonePill = appEl.querySelector<HTMLElement>('#header-done-pill');
+  let allowOfflineGuest = false;
 
   function updateHeaderBadge(): void {
     if (!headerDonePill) return;
@@ -222,7 +224,9 @@ async function bootstrap(): Promise<void> {
       Object.values(ctx.dayLogs).filter(
         (l) => l.status === 'completed' || l.status === 'completed_minimum',
       ).length + ctx.workoutHistory.length;
-    headerDonePill.textContent = `${totalDone} done`;
+    const st = syncClient.getStatus();
+    headerDonePill.textContent =
+      st.signedIn && st.user ? `${st.user.displayName} • ${totalDone}` : `${totalDone} done`;
   }
   updateHeaderBadge();
 
@@ -241,8 +245,30 @@ async function bootstrap(): Promise<void> {
     discoverCtrl.dispose();
     programCtrl.dispose();
 
+    const st = syncClient.getStatus();
+    if (st.available && !st.signedIn && !allowOfflineGuest) {
+      bottomNav.style.display = 'none';
+      updateHeaderBadge();
+      renderAuthView(outlet, ctx, {
+        onAuthenticated: async () => {
+          allowOfflineGuest = false;
+          await ctx.refreshState(false);
+          applyTheme(ctx.profile.theme);
+          voiceCoach.setEnabled(ctx.profile.voiceEnabled);
+          renderRoute();
+        },
+        onContinueOffline: () => {
+          allowOfflineGuest = true;
+          renderRoute();
+        },
+      });
+      return;
+    }
+
+    bottomNav.style.display = '';
     bottomNav.innerHTML = buildNavButtons(currentRoute);
     bindNav();
+    updateHeaderBadge();
 
     switch (currentRoute) {
       case 'program': {
@@ -271,7 +297,10 @@ async function bootstrap(): Promise<void> {
         renderInsightsView(outlet, ctx, 'dashboard');
         break;
       case 'settings':
-        renderSettingsView(outlet, ctx, applyTheme);
+        renderSettingsView(outlet, ctx, applyTheme, () => {
+          allowOfflineGuest = false;
+          renderRoute();
+        });
         break;
       case 'today':
       default:

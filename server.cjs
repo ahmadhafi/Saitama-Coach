@@ -1,10 +1,11 @@
 'use strict';
 
 /**
- * Saitama Project — Zero-Dependency cPanel Node.js Server & Sync API
+ * Saitama Coach — Zero-Dependency cPanel Node.js Server, Multi-User Auth & Partner Progress API
  * Compatible with cPanel "Setup Node.js App" (Phusion Passenger) and standalone Node 18/20/22+.
- * - Serves prebuilt PWA static assets from ./dist with proper WASM/task/manifest MIME headers.
- * - Persists synced training data atomically in ./data/saitama-state.json protected by a personal PIN.
+ * - Serves prebuilt PWA static assets from ./dist with proper WASM/task/manifest/image MIME headers.
+ * - Supports multiple user accounts (username + salted scrypt password) with isolated per-user state.
+ * - Computes live Together / Partner Leaderboard progress so partners can push each other.
  */
 
 const crypto = require('node:crypto');
@@ -15,9 +16,10 @@ const path = require('node:path');
 const ROOT_DIR = __dirname;
 const DIST_DIR = path.join(ROOT_DIR, 'dist');
 const DATA_DIR = path.join(ROOT_DIR, 'data');
-const STATE_FILE = path.join(DATA_DIR, 'saitama-state.json');
-const AUTH_FILE = path.join(DATA_DIR, 'auth.json');
+const USERS_FILE = path.join(DATA_DIR, 'users.json');
+const STATES_DIR = path.join(DATA_DIR, 'states');
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
+const LEGACY_STATE_FILE = path.join(DATA_DIR, 'saitama-state.json');
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
@@ -44,6 +46,7 @@ const MIME_TYPES = {
 
 function ensureDataDirs() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.mkdirSync(STATES_DIR, { recursive: true });
   fs.mkdirSync(BACKUP_DIR, { recursive: true });
 }
 
@@ -63,13 +66,39 @@ function readJsonSafe(filePath) {
   }
 }
 
-function hashPin(pin, saltHex) {
-  return crypto.pbkdf2Sync(String(pin), saltHex, 100_000, 32, 'sha256').toString('hex');
+function loadUsersDb() {
+  const db = readJsonSafe(USERS_FILE);
+  if (db && typeof db.jwtSecret === 'string' && Array.isArray(db.users)) {
+    return db;
+  }
+  const fresh = {
+    jwtSecret: crypto.randomBytes(32).toString('hex'),
+    users: [],
+  };
+  writeJsonAtomic(USERS_FILE, fresh);
+  return fresh;
 }
 
-function signToken(secretHex) {
+function hashPassword(password, saltHex) {
+  return crypto.scryptSync(String(password), saltHex, 64).toString('hex');
+}
+
+function verifyPassword(password, saltHex, expectedHex) {
+  const candidate = hashPassword(password, saltHex);
+  const a = Buffer.from(candidate, 'hex');
+  const b = Buffer.from(expectedHex, 'hex');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function signToken(user, secretHex) {
   const payload = Buffer.from(
-    JSON.stringify({ iat: Date.now(), exp: Date.now() + TOKEN_TTL_MS }),
+    JSON.stringify({
+      sub: user.id,
+      username: user.username,
+      displayName: user.displayName,
+      iat: Date.now(),
+      exp: Date.now() + TOKEN_TTL_MS,
+    }),
     'utf8',
   ).toString('base64url');
   const sig = crypto.createHmac('sha256', secretHex).update(payload).digest('base64url');
@@ -77,19 +106,21 @@ function signToken(secretHex) {
 }
 
 function verifyToken(token, secretHex) {
-  if (!token || typeof token !== 'string') return false;
+  if (!token || typeof token !== 'string') return null;
   const parts = token.split('.');
-  if (parts.length !== 2) return false;
+  if (parts.length !== 2) return null;
   const [payload, sig] = parts;
   const expected = crypto.createHmac('sha256', secretHex).update(payload).digest('base64url');
   const a = Buffer.from(sig);
   const b = Buffer.from(expected);
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return false;
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
   try {
     const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    return typeof decoded.exp === 'number' && decoded.exp > Date.now();
+    if (typeof decoded.exp !== 'number' || decoded.exp <= Date.now()) return null;
+    if (typeof decoded.sub !== 'string' || !decoded.sub) return null;
+    return decoded;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -97,6 +128,11 @@ function getBearerToken(req) {
   const header = req.headers.authorization || '';
   if (!header.startsWith('Bearer ')) return null;
   return header.slice(7).trim();
+}
+
+function userStatePath(userId) {
+  const safeId = String(userId).replace(/[^a-zA-Z0-9_-]/g, '');
+  return path.join(STATES_DIR, `${safeId}.json`);
 }
 
 function sendJson(res, statusCode, payload) {
@@ -134,9 +170,6 @@ function readBodyJson(req) {
   });
 }
 
-/**
- * Deterministic timestamp-based merge so Android phone and laptop never lose logs.
- */
 function mergeStates(existing, incoming) {
   if (!existing) {
     return {
@@ -213,16 +246,17 @@ function mergeStates(existing, incoming) {
   };
 }
 
-function saveRollingBackup(state) {
+function saveRollingBackup(userId, state) {
   try {
     ensureDataDirs();
+    const safeId = String(userId).replace(/[^a-zA-Z0-9_-]/g, '');
     const dayTag = new Date().toISOString().slice(0, 10);
-    const backupPath = path.join(BACKUP_DIR, `saitama-${dayTag}.json`);
+    const prefix = `user-${safeId}-`;
+    const backupPath = path.join(BACKUP_DIR, `${prefix}${dayTag}.json`);
     fs.writeFileSync(backupPath, JSON.stringify(state, null, 2), 'utf8');
-    // Keep last 14 daily backups
     const files = fs
       .readdirSync(BACKUP_DIR)
-      .filter((f) => f.startsWith('saitama-') && f.endsWith('.json'))
+      .filter((f) => f.startsWith(prefix) && f.endsWith('.json'))
       .sort();
     while (files.length > 14) {
       const oldest = files.shift();
@@ -233,74 +267,287 @@ function saveRollingBackup(state) {
   }
 }
 
-async function handleApi(req, res, pathname) {
-  const auth = readJsonSafe(AUTH_FILE);
+function getMondayISO(dateISO) {
+  const [y, m, d] = dateISO.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  const day = dt.getUTCDay(); // 0=Sun..6=Sat
+  const diff = day === 0 ? -6 : 1 - day;
+  dt.setUTCDate(dt.getUTCDate() + diff);
+  return dt.toISOString().slice(0, 10);
+}
+
+function summarizeUserProgress(user, state, todayISO, currentUserId) {
+  const profile = (state && state.profile) || {};
+  const dayLogs = (state && state.dayLogs) || {};
+  const runs = Array.isArray(state && state.runs) ? state.runs : [];
+  const history = Array.isArray(state && state.workoutHistory) ? state.workoutHistory : [];
+
+  const mondayISO = getMondayISO(todayISO);
+  const activeDates = new Set();
+  const weekActiveDates = new Set();
+
+  let completedDayLogs = 0;
+  let bestPushups = (profile.baseline && profile.baseline.maxPushups) || 0;
+  let bestSquats = (profile.baseline && profile.baseline.maxSquats) || 0;
+  let bestSitups = (profile.baseline && profile.baseline.maxSitups) || 0;
+
+  for (const [dateISO, log] of Object.entries(dayLogs)) {
+    if (!log) continue;
+    if (log.status === 'completed' || log.status === 'completed_minimum') {
+      completedDayLogs += 1;
+      activeDates.add(dateISO);
+      if (dateISO >= mondayISO && dateISO <= todayISO) weekActiveDates.add(dateISO);
+    }
+    let pu = 0;
+    let sq = 0;
+    let su = 0;
+    for (const s of log.setLogs || []) {
+      const reps = Number(s.repsCompleted) || 0;
+      if (s.exerciseId === 'pushup') pu += reps;
+      if (s.exerciseId === 'squat') sq += reps;
+      if (s.exerciseId === 'situp') su += reps;
+    }
+    if (pu > bestPushups) bestPushups = pu;
+    if (sq > bestSquats) bestSquats = sq;
+    if (su > bestSitups) bestSitups = su;
+  }
+
+  for (const h of history) {
+    if (h && h.dateISO) {
+      activeDates.add(h.dateISO);
+      if (h.dateISO >= mondayISO && h.dateISO <= todayISO) weekActiveDates.add(h.dateISO);
+    }
+  }
+
+  let totalRunKm = 0;
+  let longestRunKm = 0;
+  let runSec = 0;
+  for (const r of runs) {
+    const km = Number(r && r.distanceKm) || 0;
+    totalRunKm += km;
+    if (km > longestRunKm) longestRunKm = km;
+    runSec += Number(r && r.durationSec) || 0;
+    if (r && r.dateISO) {
+      activeDates.add(r.dateISO);
+      if (r.dateISO >= mondayISO && r.dateISO <= todayISO) weekActiveDates.add(r.dateISO);
+    }
+  }
+
+  const totalWorkouts = Math.max(completedDayLogs, history.length);
+  const historyKcal = history.reduce((sum, h) => sum + (Number(h && h.kcal) || 0), 0);
+  const totalKcal = Math.round(historyKcal + totalRunKm * 60);
+  const historySec = history.reduce((sum, h) => sum + (Number(h && h.durationSec) || 0), 0);
+  const totalMinutes = Math.round((historySec + runSec) / 60);
+
+  // Streak calculation from activeDates descending
+  const sortedDates = Array.from(activeDates).sort().reverse();
+  let currentStreakDays = 0;
+  if (sortedDates.length > 0) {
+    const dt = new Date(`${todayISO}T00:00:00Z`);
+    const todayStr = dt.toISOString().slice(0, 10);
+    dt.setUTCDate(dt.getUTCDate() - 1);
+    const yesterdayStr = dt.toISOString().slice(0, 10);
+    if (activeDates.has(todayStr) || activeDates.has(yesterdayStr)) {
+      let cursor = new Date(`${activeDates.has(todayStr) ? todayStr : yesterdayStr}T00:00:00Z`);
+      while (activeDates.has(cursor.toISOString().slice(0, 10))) {
+        currentStreakDays += 1;
+        cursor.setUTCDate(cursor.getUTCDate() - 1);
+      }
+    }
+  }
+
+  const goalReadinessPct = Math.round(
+    ((Math.min(1, bestPushups / 100) +
+      Math.min(1, bestSquats / 100) +
+      Math.min(1, bestSitups / 100) +
+      Math.min(1, longestRunKm / 10)) /
+      4) *
+      100,
+  );
+
+  const lastHistory = history[0] || null;
+  const lastActiveDateISO = sortedDates[0] || null;
+
+  return {
+    id: user.id,
+    username: user.username,
+    displayName: user.displayName,
+    isCurrentUser: user.id === currentUserId,
+    totalWorkouts,
+    workoutsThisWeek: weekActiveDates.size,
+    weeklyGoalDays: Number(profile.weeklyGoalDays) || 5,
+    currentStreakDays,
+    totalKcal,
+    totalMinutes,
+    totalRunKm: Math.round(totalRunKm * 10) / 10,
+    longestRunKm: Math.round(longestRunKm * 10) / 10,
+    bestPushups,
+    bestSquats,
+    bestSitups,
+    goalReadinessPct,
+    lastWorkoutTitle: lastHistory ? lastHistory.title : null,
+    lastActiveDateISO,
+    updatedAtISO: (state && state.updatedAtISO) || null,
+  };
+}
+
+function authenticateRequest(req, usersDb) {
+  const token = getBearerToken(req);
+  const decoded = verifyToken(token, usersDb.jwtSecret);
+  if (!decoded) return null;
+  const user = usersDb.users.find((u) => u.id === decoded.sub);
+  return user || null;
+}
+
+async function handleApi(req, res, pathname, urlObj) {
+  const usersDb = loadUsersDb();
 
   if (req.method === 'GET' && pathname === '/api/health') {
-    const state = readJsonSafe(STATE_FILE);
     return sendJson(res, 200, {
       ok: true,
-      pinConfigured: Boolean(auth && auth.pinHash),
-      updatedAtISO: state ? state.updatedAtISO : null,
+      multiUser: true,
+      userCount: usersDb.users.length,
+      hasUsers: usersDb.users.length > 0,
     });
   }
 
-  if (req.method === 'POST' && pathname === '/api/auth/setup') {
-    if (auth && auth.pinHash) {
-      return sendJson(res, 409, { error: 'PIN already configured. Please sign in.' });
-    }
+  if (req.method === 'POST' && pathname === '/api/auth/register') {
     const body = await readBodyJson(req);
-    const pin = String(body.pin || '').trim();
-    if (pin.length < 4 || pin.length > 32) {
-      return sendJson(res, 400, { error: 'PIN must be 4 to 32 characters.' });
+    const usernameRaw = String(body.username || '').trim().toLowerCase();
+    const displayName = String(body.displayName || '').trim();
+    const password = String(body.password || '');
+
+    if (!/^[a-z0-9._-]{3,24}$/.test(usernameRaw)) {
+      return sendJson(res, 400, {
+        error: 'Username must be 3-24 characters (letters, numbers, ., _, -).',
+      });
     }
+    if (displayName.length < 1 || displayName.length > 32) {
+      return sendJson(res, 400, { error: 'Display name must be 1 to 32 characters.' });
+    }
+    if (password.length < 6 || password.length > 72) {
+      return sendJson(res, 400, { error: 'Password must be at least 6 characters.' });
+    }
+    if (usersDb.users.some((u) => u.username === usernameRaw)) {
+      return sendJson(res, 409, { error: 'That username is already taken.' });
+    }
+
     const salt = crypto.randomBytes(16).toString('hex');
-    const secret = crypto.randomBytes(32).toString('hex');
-    const pinHash = hashPin(pin, salt);
-    writeJsonAtomic(AUTH_FILE, { salt, secret, pinHash, createdAtISO: new Date().toISOString() });
-    const token = signToken(secret);
-    return sendJson(res, 200, { ok: true, token });
+    const passwordHash = hashPassword(password, salt);
+    const user = {
+      id: `usr_${crypto.randomBytes(8).toString('hex')}`,
+      username: usernameRaw,
+      displayName,
+      salt,
+      passwordHash,
+      createdAtISO: new Date().toISOString(),
+    };
+
+    const isFirstUser = usersDb.users.length === 0;
+    usersDb.users.push(user);
+    writeJsonAtomic(USERS_FILE, usersDb);
+
+    // If migrating from single-user legacy state, preserve it for the first registered account
+    if (isFirstUser && fs.existsSync(LEGACY_STATE_FILE)) {
+      const legacy = readJsonSafe(LEGACY_STATE_FILE);
+      if (legacy) {
+        writeJsonAtomic(userStatePath(user.id), legacy);
+      }
+    }
+
+    const token = signToken(user, usersDb.jwtSecret);
+    return sendJson(res, 200, {
+      ok: true,
+      token,
+      user: { id: user.id, username: user.username, displayName: user.displayName },
+    });
   }
 
   if (req.method === 'POST' && pathname === '/api/auth/login') {
-    if (!auth || !auth.pinHash || !auth.salt || !auth.secret) {
-      return sendJson(res, 400, { error: 'No PIN configured yet. Set up your PIN first.' });
-    }
     const body = await readBodyJson(req);
-    const pin = String(body.pin || '').trim();
-    const candidate = hashPin(pin, auth.salt);
-    const a = Buffer.from(candidate, 'hex');
-    const b = Buffer.from(auth.pinHash, 'hex');
-    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-      return sendJson(res, 401, { error: 'Incorrect PIN.' });
+    const usernameRaw = String(body.username || '').trim().toLowerCase();
+    const password = String(body.password || '');
+
+    const user = usersDb.users.find((u) => u.username === usernameRaw);
+    if (!user || !verifyPassword(password, user.salt, user.passwordHash)) {
+      return sendJson(res, 401, { error: 'Invalid username or password.' });
     }
-    const token = signToken(auth.secret);
-    return sendJson(res, 200, { ok: true, token });
+
+    const token = signToken(user, usersDb.jwtSecret);
+    return sendJson(res, 200, {
+      ok: true,
+      token,
+      user: { id: user.id, username: user.username, displayName: user.displayName },
+    });
   }
 
-  // Protected sync routes
+  if (req.method === 'GET' && pathname === '/api/auth/me') {
+    const user = authenticateRequest(req, usersDb);
+    if (!user) {
+      return sendJson(res, 401, { error: 'Session expired. Please sign in again.' });
+    }
+    return sendJson(res, 200, {
+      ok: true,
+      user: { id: user.id, username: user.username, displayName: user.displayName },
+    });
+  }
+
+  // Protected per-user state sync
   if (pathname === '/api/state') {
-    if (!auth || !auth.secret) {
-      return sendJson(res, 401, { error: 'PIN not configured yet.' });
+    const user = authenticateRequest(req, usersDb);
+    if (!user) {
+      return sendJson(res, 401, { error: 'Please sign in to sync your training data.' });
     }
-    const token = getBearerToken(req);
-    if (!verifyToken(token, auth.secret)) {
-      return sendJson(res, 401, { error: 'Session expired or invalid PIN token.' });
-    }
+    const filePath = userStatePath(user.id);
 
     if (req.method === 'GET') {
-      const state = readJsonSafe(STATE_FILE);
+      const state = readJsonSafe(filePath);
       return sendJson(res, 200, { ok: true, state });
     }
 
     if (req.method === 'PUT' || req.method === 'POST') {
       const incoming = await readBodyJson(req);
-      const existing = readJsonSafe(STATE_FILE);
+      const existing = readJsonSafe(filePath);
       const merged = mergeStates(existing, incoming);
-      writeJsonAtomic(STATE_FILE, merged);
-      saveRollingBackup(merged);
+      writeJsonAtomic(filePath, merged);
+      saveRollingBackup(user.id, merged);
       return sendJson(res, 200, { ok: true, updatedAtISO: merged.updatedAtISO, state: merged });
     }
+  }
+
+  // Protected Together / Partner Progress Leaderboard
+  if (req.method === 'GET' && pathname === '/api/leaderboard') {
+    const user = authenticateRequest(req, usersDb);
+    if (!user) {
+      return sendJson(res, 401, { error: 'Please sign in to view Together Progress.' });
+    }
+    const todayParam = urlObj.searchParams.get('today');
+    const todayISO =
+      todayParam && /^\d{4}-\d{2}-\d{2}$/.test(todayParam)
+        ? todayParam
+        : new Date().toISOString().slice(0, 10);
+
+    const members = usersDb.users
+      .map((u) => {
+        const st = readJsonSafe(userStatePath(u.id));
+        return summarizeUserProgress(u, st, todayISO, user.id);
+      })
+      .sort((a, b) => {
+        if (b.workoutsThisWeek !== a.workoutsThisWeek) return b.workoutsThisWeek - a.workoutsThisWeek;
+        if (b.totalWorkouts !== a.totalWorkouts) return b.totalWorkouts - a.totalWorkouts;
+        return b.currentStreakDays - a.currentStreakDays;
+      });
+
+    const team = {
+      memberCount: members.length,
+      combinedWorkouts: members.reduce((s, m) => s + m.totalWorkouts, 0),
+      combinedWorkoutsThisWeek: members.reduce((s, m) => s + m.workoutsThisWeek, 0),
+      combinedRunKm: Math.round(members.reduce((s, m) => s + m.totalRunKm, 0) * 10) / 10,
+      combinedKcal: members.reduce((s, m) => s + m.totalKcal, 0),
+      combinedMinutes: members.reduce((s, m) => s + m.totalMinutes, 0),
+    };
+
+    return sendJson(res, 200, { ok: true, todayISO, team, members });
   }
 
   return sendJson(res, 404, { error: 'API route not found.' });
@@ -316,7 +563,6 @@ function serveStatic(req, res, pathname) {
     return;
   }
 
-  // Prevent directory traversal and never expose dotfiles or server files
   const safePath = path.normalize(relPath).replace(/^(\.\.(\/|\\|$))+/, '');
   let fullPath = path.join(DIST_DIR, safePath);
   if (!fullPath.startsWith(DIST_DIR)) {
@@ -330,7 +576,6 @@ function serveStatic(req, res, pathname) {
   }
 
   if (!fs.existsSync(fullPath)) {
-    // Fallback to index.html for SPA routes without file extensions
     if (!path.extname(safePath)) {
       fullPath = path.join(DIST_DIR, 'index.html');
     } else {
@@ -366,12 +611,11 @@ function serveStatic(req, res, pathname) {
 
 const server = http.createServer(async (req, res) => {
   const urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
-  // Support subpath deployments (e.g. /saitama/api/health -> /api/health)
   const apiIdx = urlObj.pathname.indexOf('/api/');
   if (apiIdx !== -1) {
     const apiPath = urlObj.pathname.slice(apiIdx);
     try {
-      await handleApi(req, res, apiPath);
+      await handleApi(req, res, apiPath, urlObj);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Server error';
       sendJson(res, msg === 'PAYLOAD_TOO_LARGE' ? 413 : 400, { error: msg });
