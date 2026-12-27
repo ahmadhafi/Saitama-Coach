@@ -19,22 +19,22 @@ export function renderAuthView(
   const paint = () => {
     status = ctx.syncClient.getStatus();
     const serverOfflineBanner = !status.available
-      ? `<div class="panel-fault small stack-sm">
-          <div>Account server is not connected yet (<code>/api/health</code> unreachable). Make sure the cPanel Node.js app is running to sign in and sync separate accounts.</div>
-          <button id="auth-retry-btn" type="button" class="btn btn-sm btn-pill" ${busy ? 'disabled' : ''}>Retry Connection</button>
+      ? `<div class="panel-fault small row-between">
+          <span>Server offline.</span>
+          <button id="auth-retry-btn" type="button" class="btn btn-sm btn-pill" ${busy ? 'disabled' : ''}>Retry</button>
         </div>`
       : '';
 
     container.innerHTML = `
       <div class="auth-shell">
-        <div class="hw-hero tone-cobalt" style="min-height:140px">
+        <div class="hw-hero tone-cobalt" style="min-height:132px">
           <img class="hw-card-bg" src="./images/hero-saitama.jpg" alt="Saitama Coach" />
           <div class="hw-card-scrim"></div>
           <div class="hw-card-content">
-            <div class="hw-hero-kicker">HOME WORKOUT &nbsp;|&nbsp; TRAIN TOGETHER</div>
+            <div class="hw-hero-kicker">HOME WORKOUT</div>
             <div>
               <h1 style="margin:0;color:#fff">Saitama Coach</h1>
-              <p class="hw-card-sub">Separate accounts, personal AI posture progress, and a shared partner dashboard to push each other.</p>
+              <p class="hw-card-sub">Separate accounts. Shared progress.</p>
             </div>
           </div>
         </div>
@@ -50,38 +50,34 @@ export function renderAuthView(
             ${
               mode === 'register'
                 ? `<div class="field">
-                    <label for="auth-display-name">Display Name (shown on Together dashboard)</label>
-                    <input id="auth-display-name" class="input" type="text" maxlength="32" placeholder="e.g. Hafi or Lila" autocomplete="name" required />
+                    <label for="auth-display-name">Display Name</label>
+                    <input id="auth-display-name" class="input" type="text" maxlength="32" placeholder="Hafi or Lila" autocomplete="name" required />
                   </div>`
                 : ''
             }
             <div class="field">
               <label for="auth-username">Username</label>
-              <input id="auth-username" class="input" type="text" maxlength="24" placeholder="e.g. hafi" autocomplete="username" autocapitalize="none" required />
+              <input id="auth-username" class="input" type="text" maxlength="24" placeholder="hafi" autocomplete="username" autocapitalize="none" required />
             </div>
             <div class="field">
               <label for="auth-password">Password</label>
-              <input id="auth-password" class="input" type="password" minlength="6" maxlength="72" placeholder="Minimum 6 characters" autocomplete="${mode === 'register' ? 'new-password' : 'current-password'}" required />
+              <input id="auth-password" class="input" type="password" minlength="6" maxlength="72" placeholder="Min 6 characters" autocomplete="${mode === 'register' ? 'new-password' : 'current-password'}" required />
             </div>
 
             ${infoMsg ? `<div class="panel small">${infoMsg}</div>` : ''}
             ${errorMsg ? `<div class="panel-fault small">${errorMsg}</div>` : ''}
 
             <button id="auth-submit-btn" type="submit" class="btn btn-primary btn-full" ${busy ? 'disabled' : ''}>
-              ${busy ? 'Please wait...' : mode === 'register' ? 'Create Account & Start' : 'Sign In'}
+              ${busy ? 'Please wait...' : mode === 'register' ? 'Create Account' : 'Sign In'}
             </button>
           </form>
 
-          <p class="small muted" style="text-align:center;margin:4px 0 0">
-            ${
-              mode === 'register'
-                ? 'The first account on this server becomes the admin. Every later account needs admin approval before it can sign in.'
-                : 'Forgot your password or username? Ask the admin to reset it in Settings.'
-            }
+          <p class="small muted" style="text-align:center;margin:2px 0 0">
+            ${mode === 'register' ? 'First account is admin.' : 'Forgot password? Ask admin.'}
           </p>
 
-          <button id="auth-skip-btn" class="btn btn-sm btn-pill" style="align-self:center;margin-top:4px">
-            Continue Offline (Local Only)
+          <button id="auth-skip-btn" class="btn btn-sm btn-pill" style="align-self:center;margin-top:2px">
+            Continue Offline
           </button>
         </div>
       </div>
@@ -91,16 +87,16 @@ export function renderAuthView(
       if (busy) return;
       busy = true;
       errorMsg = '';
-      infoMsg = 'Checking server connection...';
+      infoMsg = 'Checking...';
       paint();
       const next = await ctx.syncClient.checkHealth();
       busy = false;
       if (next.available) {
-        infoMsg = 'Connected to account server.';
+        infoMsg = 'Connected.';
         mode = next.hasUsers ? 'login' : 'register';
       } else {
         infoMsg = '';
-        errorMsg = 'Server still unreachable (/api/health did not respond).';
+        errorMsg = 'Server unreachable.';
       }
       paint();
     });

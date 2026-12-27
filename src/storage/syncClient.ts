@@ -141,15 +141,52 @@ export class SyncClient {
     lastError: null,
   };
   private deletedRunIds: string[] = [];
+  private apiMode: 'node' | 'php' = 'node';
 
   constructor() {
     this.status.user = this.getStoredUser();
     this.status.signedIn = Boolean(this.getToken() && this.status.user);
   }
 
-  private apiUrl(pathSuffix: string): string {
+  private apiUrl(pathSuffix: string, mode: 'node' | 'php' = this.apiMode): string {
     const base = resolveAppBaseUrl();
-    return `${base}api/${pathSuffix.replace(/^\/+/, '')}`;
+    const clean = pathSuffix.replace(/^\/+/, '');
+    if (mode === 'php') {
+      const qIdx = clean.indexOf('?');
+      if (qIdx !== -1) {
+        const route = clean.slice(0, qIdx);
+        const query = clean.slice(qIdx + 1);
+        return `${base}api/index.php?route=${encodeURIComponent(route)}&${query}`;
+      }
+      return `${base}api/index.php?route=${encodeURIComponent(clean)}`;
+    }
+    return `${base}api/${clean}`;
+  }
+
+  private async probeHealth(mode: 'node' | 'php'): Promise<{
+    ok: boolean;
+    hasUsers: boolean;
+    userCount: number;
+  } | null> {
+    try {
+      const res = await fetch(this.apiUrl('health', mode), { cache: 'no-store' });
+      if (!res.ok) return null;
+      const ct = res.headers.get('content-type') || '';
+      if (!ct.includes('application/json')) return null;
+      const data = (await res.json()) as {
+        ok?: boolean;
+        hasUsers?: boolean;
+        userCount?: number;
+      };
+      if (!data.ok) return null;
+      return {
+        ok: true,
+        hasUsers: Boolean(data.hasUsers),
+        userCount: Number(data.userCount ?? 0),
+      };
+    } catch {
+      return null;
+    }
   }
 
   private getToken(): string | null {
@@ -215,29 +252,27 @@ export class SyncClient {
   }
 
   async checkHealth(): Promise<SyncServerStatus> {
-    try {
-      const res = await fetch(this.apiUrl('health'), { cache: 'no-store' });
-      if (!res.ok) {
-        this.status.available = false;
-        return this.getStatus();
-      }
-      const ct = res.headers.get('content-type') || '';
-      if (!ct.includes('application/json')) {
-        this.status.available = false;
-        return this.getStatus();
-      }
-      const data = (await res.json()) as {
-        ok?: boolean;
-        hasUsers?: boolean;
-        userCount?: number;
-      };
-      this.status.available = Boolean(data.ok);
-      this.status.hasUsers = Boolean(data.hasUsers);
-      this.status.userCount = Number(data.userCount ?? 0);
+    let health = await this.probeHealth('node');
+    if (health) {
+      this.apiMode = 'node';
+    } else {
+      health = await this.probeHealth('php');
+      if (health) this.apiMode = 'php';
+    }
 
+    if (!health) {
+      this.status.available = false;
+      return this.getStatus();
+    }
+
+    this.status.available = true;
+    this.status.hasUsers = health.hasUsers;
+    this.status.userCount = health.userCount;
+
+    try {
       // Verify existing session token if present
       const token = this.getToken();
-      if (this.status.available && token) {
+      if (token) {
         const meRes = await fetch(this.apiUrl('auth/me'), {
           headers: { Authorization: `Bearer ${token}` },
           cache: 'no-store',
@@ -254,7 +289,6 @@ export class SyncClient {
       }
       return this.getStatus();
     } catch {
-      this.status.available = false;
       return this.getStatus();
     }
   }

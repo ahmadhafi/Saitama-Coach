@@ -8,6 +8,7 @@ deployment:
     - /bin/cp -f dist/manifest.webmanifest $DEPLOYPATH
     - /bin/cp -f dist/sw.js $DEPLOYPATH
     - /bin/cp -Rf dist/assets $DEPLOYPATH
+    - /bin/cp -Rf dist/api $DEPLOYPATH
     - /bin/cp -Rf dist/icons $DEPLOYPATH
     - /bin/cp -Rf dist/images $DEPLOYPATH
     - /bin/cp -Rf dist/mediapipe $DEPLOYPATH

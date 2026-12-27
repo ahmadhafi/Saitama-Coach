@@ -24,17 +24,16 @@ export function renderSettingsView(
     ? sync.signedIn && sync.user
       ? `
         <div class="panel stack-sm">
-          <div class="kicker">Account & Partner Sync</div>
+          <div class="kicker">Account</div>
           <div class="row-between">
             <div>
               <h2 style="margin:0">${sync.user.displayName}</h2>
-              <div class="small muted">@${sync.user.username} &bull; Synced with cPanel Server${sync.lastSyncedISO ? ` (${sync.lastSyncedISO.slice(0, 16).replace('T', ' ')})` : ''}</div>
+              <div class="small muted">@${sync.user.username}${sync.lastSyncedISO ? ` &bull; ${sync.lastSyncedISO.slice(0, 16).replace('T', ' ')}` : ''}</div>
             </div>
           </div>
-          <p class="small muted" style="margin:0">Your workouts, weights, and runs are stored privately under your account, and your training summary appears on the Together dashboard in Report.</p>
           <div class="row">
             <button id="btn-settings-sync-now" class="btn btn-primary btn-sm">Sync Now</button>
-            <button id="btn-settings-signout" class="btn btn-sm btn-pill">Sign Out / Switch Account</button>
+            <button id="btn-settings-signout" class="btn btn-sm btn-pill">Sign Out</button>
             <span id="sync-status-msg" class="small muted"></span>
           </div>
           <details>
@@ -51,15 +50,13 @@ export function renderSettingsView(
         <div class="panel stack-sm">
           <div class="kicker">Admin</div>
           <h2 style="margin:0">Members</h2>
-          <p class="small muted" style="margin:0">Approve new sign-ups, rename members, or set a new password for anyone who forgot theirs.</p>
           <div id="admin-list" class="stack-sm small muted">Loading...</div>
         </div>` : ''}
       `
       : `
         <div class="panel stack-sm">
-          <div class="kicker">Account & Partner Sync</div>
-          <h2>Sign In or Create Account</h2>
-          <p class="small muted">Sign in with your own username and password so you and your partner each have separate progress and appear on the Together dashboard.</p>
+          <div class="kicker">Account</div>
+          <h2>Sign In</h2>
           <div class="row">
             <button id="btn-open-auth-screen" class="btn btn-primary btn-sm">Sign In / Create Account</button>
           </div>
@@ -67,9 +64,8 @@ export function renderSettingsView(
       `
     : `
       <div class="panel stack-sm">
-        <div class="kicker">Storage Status</div>
-        <h2>Local Device Storage (IndexedDB)</h2>
-        <p class="small muted">Your workouts and runs are saved locally on this device. When connected to your cPanel Node.js server, you can sign in with separate accounts and track progress together.</p>
+        <div class="kicker">Storage</div>
+        <h2>Local Only</h2>
       </div>
     `;
 
@@ -78,12 +74,9 @@ export function renderSettingsView(
   const androidSectionHtml = androidBridge
     ? `
       <div class="panel stack-sm">
-        <div class="kicker">Android Focus App</div>
+        <div class="kicker">Android</div>
         <div class="row-between">
-          <div>
-            <h2 style="margin:0">Screen-Awake Mode Active</h2>
-            <p class="small muted" style="margin:4px 0 0">Screen stays awake during workouts and camera access is bridged natively.</p>
-          </div>
+          <h2 style="margin:0">Focus Mode Active</h2>
           <button id="btn-android-change-url" class="btn btn-sm btn-pill">Change Server URL</button>
         </div>
       </div>

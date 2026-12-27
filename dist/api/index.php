@@ -1,0 +1,649 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Saitama Coach — Zero-Dependency PHP Backend (cPanel LiteSpeed native)
+ * Mirrors server.cjs API 1:1 so accounts, admin approval, per-user sync,
+ * and the Together leaderboard work directly on cPanel without Passenger.
+ */
+
+header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store, no-cache, must-revalidate');
+header('X-Content-Type-Options: nosniff');
+
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'OPTIONS') {
+    header('Access-Control-Allow-Methods: GET, POST, PUT, OPTIONS');
+    header('Access-Control-Allow-Headers: Content-Type, Authorization');
+    http_response_code(204);
+    exit;
+}
+
+const MAX_BODY_BYTES = 5242880;
+const TOKEN_TTL_SEC = 2592000; // 30 days
+
+function resolveDataDir(): string {
+    $envDir = getenv('SAITAMA_DATA_DIR');
+    if (is_string($envDir) && $envDir !== '') {
+        return rtrim($envDir, '/');
+    }
+    $docRoot = $_SERVER['DOCUMENT_ROOT'] ?? '';
+    if ($docRoot !== '') {
+        $parent = dirname(rtrim($docRoot, '/'));
+        if ($parent !== '' && $parent !== '/' && @is_writable($parent)) {
+            return $parent . '/saitama-data';
+        }
+    }
+    return __DIR__ . '/data';
+}
+
+$DATA_DIR = resolveDataDir();
+$USERS_FILE = $DATA_DIR . '/users.json';
+$STATES_DIR = $DATA_DIR . '/states';
+$BACKUP_DIR = $DATA_DIR . '/backups';
+
+function ensureDirs(string $dataDir, string $statesDir, string $backupDir): void {
+    foreach ([$dataDir, $statesDir, $backupDir] as $dir) {
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0750, true);
+        }
+    }
+    // Guard fallback directory inside public_html if used
+    if (str_starts_with($dataDir, __DIR__)) {
+        $ht = $dataDir . '/.htaccess';
+        if (!file_exists($ht)) {
+            @file_put_contents($ht, "Require all denied\nDeny from all\n");
+        }
+    }
+}
+
+function sendJson(int $status, array $payload): never {
+    http_response_code($status);
+    echo json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+function readJsonFile(string $path): ?array {
+    if (!is_file($path)) return null;
+    $raw = @file_get_contents($path);
+    if ($raw === false || $raw === '') return null;
+    $decoded = json_decode($raw, true);
+    return is_array($decoded) ? $decoded : null;
+}
+
+function writeJsonAtomic(string $path, array $data): void {
+    global $DATA_DIR, $STATES_DIR, $BACKUP_DIR;
+    ensureDirs($DATA_DIR, $STATES_DIR, $BACKUP_DIR);
+    $tmp = $path . '.' . getmypid() . '.' . bin2hex(random_bytes(4)) . '.tmp';
+    $json = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    if ($json === false) {
+        sendJson(500, ['error' => 'Failed to encode data.']);
+    }
+    if (@file_put_contents($tmp, $json, LOCK_EX) === false) {
+        sendJson(500, ['error' => 'Server cannot write data directory.']);
+    }
+    if (!@rename($tmp, $path)) {
+        @unlink($tmp);
+        sendJson(500, ['error' => 'Server failed to save data.']);
+    }
+}
+
+function readBodyJson(): array {
+    $raw = file_get_contents('php://input');
+    if ($raw === false || trim($raw) === '') return [];
+    if (strlen($raw) > MAX_BODY_BYTES) {
+        sendJson(413, ['error' => 'PAYLOAD_TOO_LARGE']);
+    }
+    $decoded = json_decode($raw, true);
+    if (!is_array($decoded)) {
+        sendJson(400, ['error' => 'Invalid JSON body.']);
+    }
+    return $decoded;
+}
+
+function loadUsersDb(): array {
+    global $USERS_FILE;
+    $db = readJsonFile($USERS_FILE);
+    if (is_array($db) && isset($db['jwtSecret']) && is_string($db['jwtSecret']) && isset($db['users']) && is_array($db['users'])) {
+        return $db;
+    }
+    $fresh = [
+        'jwtSecret' => bin2hex(random_bytes(32)),
+        'users' => [],
+    ];
+    writeJsonAtomic($USERS_FILE, $fresh);
+    return $fresh;
+}
+
+function publicUser(array $u): array {
+    return [
+        'id' => (string)$u['id'],
+        'username' => (string)$u['username'],
+        'displayName' => (string)$u['displayName'],
+        'isAdmin' => ($u['role'] ?? '') === 'admin',
+    ];
+}
+
+function isApproved(array $u): bool {
+    return ($u['status'] ?? 'approved') !== 'pending';
+}
+
+function validateUsername(string $u): bool {
+    return (bool)preg_match('/^[a-z0-9._-]{3,24}$/', $u);
+}
+
+function b64urlEncode(string $s): string {
+    return rtrim(strtr(base64_encode($s), '+/', '-_'), '=');
+}
+
+function b64urlDecode(string $s): string {
+    $pad = strlen($s) % 4;
+    if ($pad > 0) $s .= str_repeat('=', 4 - $pad);
+    $out = base64_decode(strtr($s, '-_', '+/'), true);
+    return $out === false ? '' : $out;
+}
+
+function signToken(array $user, string $secretHex): string {
+    $now = (int)round(microtime(true) * 1000);
+    $payload = b64urlEncode(json_encode([
+        'sub' => $user['id'],
+        'username' => $user['username'],
+        'displayName' => $user['displayName'],
+        'iat' => $now,
+        'exp' => $now + TOKEN_TTL_SEC * 1000,
+    ], JSON_UNESCAPED_SLASHES));
+    $sig = b64urlEncode(hash_hmac('sha256', $payload, $secretHex, true));
+    return $payload . '.' . $sig;
+}
+
+function verifyToken(?string $token, string $secretHex): ?array {
+    if (!$token || !str_contains($token, '.')) return null;
+    [$payload, $sig] = explode('.', $token, 2);
+    if ($payload === '' || $sig === '') return null;
+    $expected = b64urlEncode(hash_hmac('sha256', $payload, $secretHex, true));
+    if (!hash_equals($expected, $sig)) return null;
+    $decoded = json_decode(b64urlDecode($payload), true);
+    if (!is_array($decoded) || empty($decoded['sub'])) return null;
+    $now = (int)round(microtime(true) * 1000);
+    if (isset($decoded['exp']) && $now > (int)$decoded['exp']) return null;
+    return $decoded;
+}
+
+function getBearerToken(): ?string {
+    $auth = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
+    if ($auth === '' && function_exists('getallheaders')) {
+        foreach (getallheaders() as $k => $v) {
+            if (strtolower((string)$k) === 'authorization') {
+                $auth = (string)$v;
+                break;
+            }
+        }
+    }
+    if (preg_match('/^Bearer\s+(.+)$/i', trim($auth), $m)) {
+        return trim($m[1]);
+    }
+    return null;
+}
+
+function authenticateRequest(array $usersDb): ?array {
+    $decoded = verifyToken(getBearerToken(), $usersDb['jwtSecret']);
+    if (!$decoded) return null;
+    foreach ($usersDb['users'] as $u) {
+        if (($u['id'] ?? '') === $decoded['sub']) {
+            return isApproved($u) ? $u : null;
+        }
+    }
+    return null;
+}
+
+function requireAdmin(array $usersDb): array {
+    $user = authenticateRequest($usersDb);
+    if (!$user) sendJson(401, ['error' => 'Please sign in.']);
+    if (($user['role'] ?? '') !== 'admin') sendJson(403, ['error' => 'Admin only.']);
+    return $user;
+}
+
+function userStatePath(string $userId): string {
+    global $STATES_DIR;
+    $safe = preg_replace('/[^a-zA-Z0-9_-]/', '', $userId) ?? '';
+    return $STATES_DIR . '/' . $safe . '.json';
+}
+
+function mergeStates(?array $existing, array $incoming): array {
+    $base = $existing ?? [
+        'profile' => null,
+        'dayLogs' => [],
+        'runs' => [],
+        'weightLogs' => [],
+        'workoutHistory' => [],
+    ];
+
+    $deletedRunIds = [];
+    foreach (($incoming['deletedRunIds'] ?? []) as $id) {
+        if (is_string($id)) $deletedRunIds[$id] = true;
+    }
+
+    $dayLogs = is_array($base['dayLogs'] ?? null) ? $base['dayLogs'] : [];
+    foreach (($incoming['dayLogs'] ?? []) as $dateISO => $inLog) {
+        if (!is_array($inLog)) continue;
+        $prev = $dayLogs[$dateISO] ?? null;
+        if (!$prev || (($inLog['updatedAtISO'] ?? '') >= ($prev['updatedAtISO'] ?? ''))) {
+            $dayLogs[$dateISO] = $inLog;
+        }
+    }
+
+    $runMap = [];
+    foreach (($base['runs'] ?? []) as $r) {
+        if (is_array($r) && isset($r['id']) && !isset($deletedRunIds[$r['id']])) {
+            $runMap[$r['id']] = $r;
+        }
+    }
+    foreach (($incoming['runs'] ?? []) as $r) {
+        if (!is_array($r) || !isset($r['id']) || isset($deletedRunIds[$r['id']])) continue;
+        $prev = $runMap[$r['id']] ?? null;
+        if (!$prev || (($r['createdAtISO'] ?? '') >= ($prev['createdAtISO'] ?? ''))) {
+            $runMap[$r['id']] = $r;
+        }
+    }
+    $runs = array_values($runMap);
+    usort($runs, fn($a, $b) => strcmp((string)($b['dateISO'] ?? ''), (string)($a['dateISO'] ?? '')));
+
+    $weightMap = [];
+    foreach (($base['weightLogs'] ?? []) as $w) {
+        if (is_array($w) && isset($w['dateISO'])) $weightMap[$w['dateISO']] = $w;
+    }
+    foreach (($incoming['weightLogs'] ?? []) as $w) {
+        if (!is_array($w) || !isset($w['dateISO'])) continue;
+        $prev = $weightMap[$w['dateISO']] ?? null;
+        if (!$prev || (($w['updatedAtISO'] ?? '') >= ($prev['updatedAtISO'] ?? ''))) {
+            $weightMap[$w['dateISO']] = $w;
+        }
+    }
+    $weights = array_values($weightMap);
+    usort($weights, fn($a, $b) => strcmp((string)($a['dateISO'] ?? ''), (string)($b['dateISO'] ?? '')));
+
+    $historyMap = [];
+    foreach (($base['workoutHistory'] ?? []) as $h) {
+        if (is_array($h) && isset($h['id'])) $historyMap[$h['id']] = $h;
+    }
+    foreach (($incoming['workoutHistory'] ?? []) as $h) {
+        if (is_array($h) && isset($h['id'])) $historyMap[$h['id']] = $h;
+    }
+    $history = array_values($historyMap);
+    usort($history, fn($a, $b) => strcmp((string)($b['createdAtISO'] ?? ''), (string)($a['createdAtISO'] ?? '')));
+
+    return [
+        'profile' => array_key_exists('profile', $incoming) && $incoming['profile'] !== null
+            ? $incoming['profile']
+            : ($base['profile'] ?? null),
+        'dayLogs' => (object)$dayLogs,
+        'runs' => $runs,
+        'weightLogs' => $weights,
+        'workoutHistory' => $history,
+        'updatedAtISO' => gmdate('Y-m-d\TH:i:s.000\Z'),
+    ];
+}
+
+function getMondayISO(string $dateISO): string {
+    $ts = strtotime($dateISO . ' 00:00:00 UTC');
+    if ($ts === false) return $dateISO;
+    $dow = (int)gmdate('N', $ts); // 1=Mon..7=Sun
+    $monday = $ts - ($dow - 1) * 86400;
+    return gmdate('Y-m-d', $monday);
+}
+
+function summarizeUserProgress(array $user, ?array $state, string $todayISO, string $currentUserId): array {
+    $profile = is_array($state['profile'] ?? null) ? $state['profile'] : [];
+    $dayLogs = is_array($state['dayLogs'] ?? null) ? $state['dayLogs'] : [];
+    $runs = is_array($state['runs'] ?? null) ? $state['runs'] : [];
+    $history = is_array($state['workoutHistory'] ?? null) ? $state['workoutHistory'] : [];
+
+    $mondayISO = getMondayISO($todayISO);
+    $activeDates = [];
+    $weekActiveDates = [];
+    $completedDayLogs = 0;
+
+    $baseline = is_array($profile['baseline'] ?? null) ? $profile['baseline'] : [];
+    $bestPushups = (int)($baseline['maxPushups'] ?? 0);
+    $bestSquats = (int)($baseline['maxSquats'] ?? 0);
+    $bestSitups = (int)($baseline['maxSitups'] ?? 0);
+
+    foreach ($dayLogs as $dateISO => $log) {
+        if (!is_array($log)) continue;
+        $status = (string)($log['status'] ?? '');
+        if ($status === 'completed' || $status === 'completed_minimum') {
+            $completedDayLogs++;
+            $activeDates[$dateISO] = true;
+            if ($dateISO >= $mondayISO && $dateISO <= $todayISO) $weekActiveDates[$dateISO] = true;
+        }
+        $pu = 0; $sq = 0; $su = 0;
+        foreach (($log['setLogs'] ?? []) as $s) {
+            if (!is_array($s)) continue;
+            $reps = (int)($s['repsCompleted'] ?? 0);
+            $ex = $s['exerciseId'] ?? '';
+            if ($ex === 'pushup') $pu += $reps;
+            if ($ex === 'squat') $sq += $reps;
+            if ($ex === 'situp') $su += $reps;
+        }
+        if ($pu > $bestPushups) $bestPushups = $pu;
+        if ($sq > $bestSquats) $bestSquats = $sq;
+        if ($su > $bestSitups) $bestSitups = $su;
+    }
+
+    $historyKcal = 0.0;
+    $historySec = 0.0;
+    foreach ($history as $h) {
+        if (!is_array($h)) continue;
+        $d = (string)($h['dateISO'] ?? '');
+        if ($d !== '') {
+            $activeDates[$d] = true;
+            if ($d >= $mondayISO && $d <= $todayISO) $weekActiveDates[$d] = true;
+        }
+        $historyKcal += (float)($h['kcal'] ?? 0);
+        $historySec += (float)($h['durationSec'] ?? 0);
+    }
+
+    $totalRunKm = 0.0;
+    $longestRunKm = 0.0;
+    $runSec = 0.0;
+    foreach ($runs as $r) {
+        if (!is_array($r)) continue;
+        $km = (float)($r['distanceKm'] ?? 0);
+        $totalRunKm += $km;
+        if ($km > $longestRunKm) $longestRunKm = $km;
+        $runSec += (float)($r['durationSec'] ?? 0);
+        $d = (string)($r['dateISO'] ?? '');
+        if ($d !== '') {
+            $activeDates[$d] = true;
+            if ($d >= $mondayISO && $d <= $todayISO) $weekActiveDates[$d] = true;
+        }
+    }
+
+    $totalWorkouts = max($completedDayLogs, count($history));
+    $totalKcal = (int)round($historyKcal + $totalRunKm * 60.0);
+    $totalMinutes = (int)round(($historySec + $runSec) / 60.0);
+
+    $sortedDates = array_keys($activeDates);
+    rsort($sortedDates);
+    $currentStreakDays = 0;
+    if (count($sortedDates) > 0) {
+        $todayTs = strtotime($todayISO . ' 00:00:00 UTC') ?: time();
+        $todayStr = gmdate('Y-m-d', $todayTs);
+        $yesterdayStr = gmdate('Y-m-d', $todayTs - 86400);
+        if (isset($activeDates[$todayStr]) || isset($activeDates[$yesterdayStr])) {
+            $cursor = isset($activeDates[$todayStr]) ? $todayTs : ($todayTs - 86400);
+            while (isset($activeDates[gmdate('Y-m-d', $cursor)])) {
+                $currentStreakDays++;
+                $cursor -= 86400;
+            }
+        }
+    }
+
+    $readiness = (int)round((
+        min(1.0, $bestPushups / 100.0) +
+        min(1.0, $bestSquats / 100.0) +
+        min(1.0, $bestSitups / 100.0) +
+        min(1.0, $longestRunKm / 10.0)
+    ) / 4.0 * 100.0);
+
+    $lastHistory = $history[0] ?? null;
+
+    return [
+        'id' => (string)$user['id'],
+        'username' => (string)$user['username'],
+        'displayName' => (string)$user['displayName'],
+        'isCurrentUser' => ($user['id'] ?? '') === $currentUserId,
+        'totalWorkouts' => $totalWorkouts,
+        'workoutsThisWeek' => count($weekActiveDates),
+        'weeklyGoalDays' => (int)($profile['weeklyGoalDays'] ?? 5),
+        'currentStreakDays' => $currentStreakDays,
+        'totalKcal' => $totalKcal,
+        'totalMinutes' => $totalMinutes,
+        'totalRunKm' => round($totalRunKm, 1),
+        'longestRunKm' => round($longestRunKm, 1),
+        'bestPushups' => $bestPushups,
+        'bestSquats' => $bestSquats,
+        'bestSitups' => $bestSitups,
+        'goalReadinessPct' => $readiness,
+        'lastWorkoutTitle' => is_array($lastHistory) ? ($lastHistory['title'] ?? null) : null,
+        'lastActiveDateISO' => $sortedDates[0] ?? null,
+        'updatedAtISO' => $state['updatedAtISO'] ?? null,
+    ];
+}
+
+// Resolve route from ?route=... or PATH_INFO
+$route = '';
+if (isset($_GET['route']) && is_string($_GET['route'])) {
+    $route = trim($_GET['route'], '/');
+} elseif (isset($_SERVER['PATH_INFO']) && is_string($_SERVER['PATH_INFO'])) {
+    $route = trim($_SERVER['PATH_INFO'], '/');
+}
+$method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
+
+$usersDb = loadUsersDb();
+if (count($usersDb['users']) > 0) {
+    $hasAdmin = false;
+    foreach ($usersDb['users'] as $u) {
+        if (($u['role'] ?? '') === 'admin') { $hasAdmin = true; break; }
+    }
+    if (!$hasAdmin) {
+        $usersDb['users'][0]['role'] = 'admin';
+        $usersDb['users'][0]['status'] = 'approved';
+        writeJsonAtomic($USERS_FILE, $usersDb);
+    }
+}
+
+if ($method === 'GET' && ($route === 'health' || $route === '')) {
+    $pendingCount = 0;
+    foreach ($usersDb['users'] as $u) {
+        if (!isApproved($u)) $pendingCount++;
+    }
+    sendJson(200, [
+        'ok' => true,
+        'multiUser' => true,
+        'backend' => 'php',
+        'userCount' => count($usersDb['users']),
+        'hasUsers' => count($usersDb['users']) > 0,
+        'pendingCount' => $pendingCount,
+    ]);
+}
+
+if ($method === 'POST' && $route === 'auth/register') {
+    $body = readBodyJson();
+    $username = strtolower(trim((string)($body['username'] ?? '')));
+    $displayName = trim((string)($body['displayName'] ?? ''));
+    $password = (string)($body['password'] ?? '');
+
+    if (!validateUsername($username)) {
+        sendJson(400, ['error' => 'Username must be 3-24 characters (letters, numbers, ., _, -).']);
+    }
+    $dnLen = function_exists('mb_strlen') ? mb_strlen($displayName) : strlen($displayName);
+    if ($dnLen < 1 || $dnLen > 32) {
+        sendJson(400, ['error' => 'Display name must be 1 to 32 characters.']);
+    }
+    if (strlen($password) < 6 || strlen($password) > 72) {
+        sendJson(400, ['error' => 'Password must be at least 6 characters.']);
+    }
+    foreach ($usersDb['users'] as $u) {
+        if (($u['username'] ?? '') === $username) {
+            sendJson(409, ['error' => 'That username is already taken.']);
+        }
+    }
+
+    $isFirst = count($usersDb['users']) === 0;
+    $user = [
+        'id' => 'usr_' . bin2hex(random_bytes(8)),
+        'username' => $username,
+        'displayName' => $displayName,
+        'passwordHash' => password_hash($password, PASSWORD_DEFAULT),
+        'role' => $isFirst ? 'admin' : 'user',
+        'status' => $isFirst ? 'approved' : 'pending',
+        'createdAtISO' => gmdate('Y-m-d\TH:i:s.000\Z'),
+    ];
+    $usersDb['users'][] = $user;
+    writeJsonAtomic($USERS_FILE, $usersDb);
+
+    if (!isApproved($user)) {
+        sendJson(200, [
+            'ok' => true,
+            'pending' => true,
+            'message' => 'Account created. Ask admin to approve it.',
+        ]);
+    }
+    $token = signToken($user, $usersDb['jwtSecret']);
+    sendJson(200, ['ok' => true, 'token' => $token, 'user' => publicUser($user)]);
+}
+
+if ($method === 'POST' && $route === 'auth/login') {
+    $body = readBodyJson();
+    $username = strtolower(trim((string)($body['username'] ?? '')));
+    $password = (string)($body['password'] ?? '');
+
+    $found = null;
+    foreach ($usersDb['users'] as $u) {
+        if (($u['username'] ?? '') === $username) { $found = $u; break; }
+    }
+    if (!$found || !password_verify($password, (string)($found['passwordHash'] ?? ''))) {
+        sendJson(401, ['error' => 'Invalid username or password.']);
+    }
+    if (!isApproved($found)) {
+        sendJson(403, ['error' => 'Waiting for admin approval.']);
+    }
+    $token = signToken($found, $usersDb['jwtSecret']);
+    sendJson(200, ['ok' => true, 'token' => $token, 'user' => publicUser($found)]);
+}
+
+if ($method === 'GET' && $route === 'auth/me') {
+    $user = authenticateRequest($usersDb);
+    if (!$user) sendJson(401, ['error' => 'Session expired.']);
+    sendJson(200, ['ok' => true, 'user' => publicUser($user)]);
+}
+
+if ($method === 'POST' && $route === 'auth/password') {
+    $user = authenticateRequest($usersDb);
+    if (!$user) sendJson(401, ['error' => 'Please sign in.']);
+    $body = readBodyJson();
+    if (!password_verify((string)($body['oldPassword'] ?? ''), (string)($user['passwordHash'] ?? ''))) {
+        sendJson(401, ['error' => 'Current password is wrong.']);
+    }
+    $np = (string)($body['newPassword'] ?? '');
+    if (strlen($np) < 6 || strlen($np) > 72) {
+        sendJson(400, ['error' => 'Password must be at least 6 characters.']);
+    }
+    foreach ($usersDb['users'] as &$u) {
+        if ($u['id'] === $user['id']) {
+            $u['passwordHash'] = password_hash($np, PASSWORD_DEFAULT);
+            break;
+        }
+    }
+    unset($u);
+    writeJsonAtomic($USERS_FILE, $usersDb);
+    sendJson(200, ['ok' => true]);
+}
+
+if ($method === 'GET' && $route === 'admin/users') {
+    requireAdmin($usersDb);
+    $rows = [];
+    foreach ($usersDb['users'] as $u) {
+        $rows[] = array_merge(publicUser($u), [
+            'pending' => !isApproved($u),
+            'createdAtISO' => $u['createdAtISO'] ?? null,
+        ]);
+    }
+    sendJson(200, ['ok' => true, 'users' => $rows]);
+}
+
+if ($method === 'POST' && str_starts_with($route, 'admin/')) {
+    $admin = requireAdmin($usersDb);
+    $body = readBodyJson();
+    $targetId = (string)($body['id'] ?? '');
+    $targetIdx = null;
+    foreach ($usersDb['users'] as $i => $u) {
+        if (($u['id'] ?? '') === $targetId) { $targetIdx = $i; break; }
+    }
+    if ($targetIdx === null) sendJson(404, ['error' => 'User not found.']);
+
+    if ($route === 'admin/approve') {
+        $usersDb['users'][$targetIdx]['status'] = 'approved';
+        writeJsonAtomic($USERS_FILE, $usersDb);
+        sendJson(200, ['ok' => true]);
+    }
+    if ($route === 'admin/reject') {
+        if ($targetId === $admin['id']) sendJson(400, ['error' => 'Cannot remove yourself.']);
+        array_splice($usersDb['users'], $targetIdx, 1);
+        writeJsonAtomic($USERS_FILE, $usersDb);
+        sendJson(200, ['ok' => true]);
+    }
+    if ($route === 'admin/update') {
+        if (isset($body['username']) && $body['username'] !== '') {
+            $nu = strtolower(trim((string)$body['username']));
+            if (!validateUsername($nu)) sendJson(400, ['error' => 'Invalid username.']);
+            foreach ($usersDb['users'] as $i => $u) {
+                if ($i !== $targetIdx && ($u['username'] ?? '') === $nu) {
+                    sendJson(409, ['error' => 'Username already taken.']);
+                }
+            }
+            $usersDb['users'][$targetIdx]['username'] = $nu;
+        }
+        if (isset($body['displayName']) && $body['displayName'] !== '') {
+            $dn = trim((string)$body['displayName']);
+            if ($dn === '' || strlen($dn) > 32) sendJson(400, ['error' => 'Invalid display name.']);
+            $usersDb['users'][$targetIdx]['displayName'] = $dn;
+        }
+        if (isset($body['newPassword']) && $body['newPassword'] !== '') {
+            $np = (string)$body['newPassword'];
+            if (strlen($np) < 6 || strlen($np) > 72) sendJson(400, ['error' => 'Password must be at least 6 characters.']);
+            $usersDb['users'][$targetIdx]['passwordHash'] = password_hash($np, PASSWORD_DEFAULT);
+        }
+        writeJsonAtomic($USERS_FILE, $usersDb);
+        sendJson(200, ['ok' => true, 'user' => publicUser($usersDb['users'][$targetIdx])]);
+    }
+}
+
+if ($route === 'state') {
+    $user = authenticateRequest($usersDb);
+    if (!$user) sendJson(401, ['error' => 'Please sign in.']);
+    $filePath = userStatePath((string)$user['id']);
+
+    if ($method === 'GET') {
+        sendJson(200, ['ok' => true, 'state' => readJsonFile($filePath)]);
+    }
+    if ($method === 'PUT' || $method === 'POST') {
+        $incoming = readBodyJson();
+        $existing = readJsonFile($filePath);
+        $merged = mergeStates($existing, $incoming);
+        writeJsonAtomic($filePath, $merged);
+        sendJson(200, ['ok' => true, 'updatedAtISO' => $merged['updatedAtISO'], 'state' => $merged]);
+    }
+}
+
+if ($method === 'GET' && $route === 'leaderboard') {
+    $user = authenticateRequest($usersDb);
+    if (!$user) sendJson(401, ['error' => 'Please sign in.']);
+    $todayParam = isset($_GET['today']) && is_string($_GET['today']) ? $_GET['today'] : '';
+    $todayISO = preg_match('/^\d{4}-\d{2}-\d{2}$/', $todayParam) ? $todayParam : gmdate('Y-m-d');
+
+    $members = [];
+    foreach ($usersDb['users'] as $u) {
+        if (!isApproved($u)) continue;
+        $st = readJsonFile(userStatePath((string)$u['id']));
+        $members[] = summarizeUserProgress($u, $st, $todayISO, (string)$user['id']);
+    }
+    usort($members, function ($a, $b) {
+        if ($b['workoutsThisWeek'] !== $a['workoutsThisWeek']) return $b['workoutsThisWeek'] - $a['workoutsThisWeek'];
+        if ($b['totalWorkouts'] !== $a['totalWorkouts']) return $b['totalWorkouts'] - $a['totalWorkouts'];
+        return $b['currentStreakDays'] - $a['currentStreakDays'];
+    });
+
+    $team = [
+        'memberCount' => count($members),
+        'combinedWorkouts' => array_sum(array_column($members, 'totalWorkouts')),
+        'combinedWorkoutsThisWeek' => array_sum(array_column($members, 'workoutsThisWeek')),
+        'combinedRunKm' => round(array_sum(array_column($members, 'totalRunKm')), 1),
+        'combinedKcal' => array_sum(array_column($members, 'totalKcal')),
+        'combinedMinutes' => array_sum(array_column($members, 'totalMinutes')),
+    ];
+
+    sendJson(200, ['ok' => true, 'todayISO' => $todayISO, 'team' => $team, 'members' => $members]);
+}
+
+sendJson(404, ['error' => 'API route not found.']);
