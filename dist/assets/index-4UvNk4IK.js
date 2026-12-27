@@ -1231,7 +1231,7 @@
       <main id="main-outlet" class="main-content"></main>
       <nav class="bottom-nav bottom-nav-4" aria-label="Primary navigation" id="bottom-nav"></nav>
     </div>
-  `;let T=e.querySelector(`#bottom-nav`),E=e.querySelector(`#main-outlet`),D=e.querySelector(`#header-done-pill`),O=!1;function k(){if(!D)return;let e=Object.values(w.dayLogs).filter(e=>e.status===`completed`||e.status===`completed_minimum`).length+w.workoutHistory.length,t=n.getStatus();D.textContent=t.signedIn&&t.user?`${t.user.displayName} • ${e}`:`${e} done`}function A(){a.dispose(),o.dispose(),s.dispose(),c.dispose();let e=n.getStatus();if(e.available&&!e.signedIn&&!O)T.style.display=`none`,k(),function(e,t,n){let r=t.syncClient.getStatus().hasUsers?`login`:`register`,i=``,a=``,o=!1,s=()=>{e.innerHTML=`
+  `;let T=e.querySelector(`#bottom-nav`),E=e.querySelector(`#main-outlet`),D=e.querySelector(`#header-done-pill`),O=!1;function k(){if(!D)return;let e=Object.values(w.dayLogs).filter(e=>e.status===`completed`||e.status===`completed_minimum`).length+w.workoutHistory.length,t=n.getStatus();D.textContent=t.signedIn&&t.user?`${t.user.displayName} • ${e}`:`${e} done`}function A(){if(a.dispose(),o.dispose(),s.dispose(),c.dispose(),!n.getStatus().signedIn&&!O)T.style.display=`none`,k(),function(e,t,n){let r=t.syncClient.getStatus(),i=!r.available||r.hasUsers?`login`:`register`,a=``,o=``,s=!1,c=()=>{r=t.syncClient.getStatus(),e.innerHTML=`
       <div class="auth-shell">
         <div class="hw-hero tone-cobalt" style="min-height:140px">
           <img class="hw-card-bg" src="./images/hero-saitama.jpg" alt="Saitama Coach" />
@@ -1246,35 +1246,39 @@
         </div>
 
         <div class="panel stack-sm">
+          ${r.available?``:`<div class="panel-fault small stack-sm">
+          <div>Account server is not connected yet (<code>/api/health</code> unreachable). Make sure the cPanel Node.js app is running to sign in and sync separate accounts.</div>
+          <button id="auth-retry-btn" type="button" class="btn btn-sm btn-pill" ${s?`disabled`:``}>Retry Connection</button>
+        </div>`}
           <div class="auth-mode-tabs">
-            <button id="auth-tab-login" class="pill-tab ${r===`login`?`is-active`:``}" style="flex:1">Sign In</button>
-            <button id="auth-tab-register" class="pill-tab ${r===`register`?`is-active`:``}" style="flex:1">Create Account</button>
+            <button id="auth-tab-login" class="pill-tab ${i===`login`?`is-active`:``}" style="flex:1">Sign In</button>
+            <button id="auth-tab-register" class="pill-tab ${i===`register`?`is-active`:``}" style="flex:1">Create Account</button>
           </div>
 
           <form id="auth-form" class="stack-sm">
-            ${r===`register`?`<div class="field">
+            ${i===`register`?`<div class="field">
                     <label for="auth-display-name">Display Name (shown on Together dashboard)</label>
-                    <input id="auth-display-name" class="input" type="text" maxlength="32" placeholder="e.g. Ahmad or Sarah" autocomplete="name" required />
+                    <input id="auth-display-name" class="input" type="text" maxlength="32" placeholder="e.g. Hafi or Lila" autocomplete="name" required />
                   </div>`:``}
             <div class="field">
               <label for="auth-username">Username</label>
-              <input id="auth-username" class="input" type="text" maxlength="24" placeholder="e.g. ahmad" autocomplete="username" autocapitalize="none" required />
+              <input id="auth-username" class="input" type="text" maxlength="24" placeholder="e.g. hafi" autocomplete="username" autocapitalize="none" required />
             </div>
             <div class="field">
               <label for="auth-password">Password</label>
-              <input id="auth-password" class="input" type="password" minlength="6" maxlength="72" placeholder="Minimum 6 characters" autocomplete="${r===`register`?`new-password`:`current-password`}" required />
+              <input id="auth-password" class="input" type="password" minlength="6" maxlength="72" placeholder="Minimum 6 characters" autocomplete="${i===`register`?`new-password`:`current-password`}" required />
             </div>
 
-            ${a?`<div class="panel small">${a}</div>`:``}
-            ${i?`<div class="panel-fault small">${i}</div>`:``}
+            ${o?`<div class="panel small">${o}</div>`:``}
+            ${a?`<div class="panel-fault small">${a}</div>`:``}
 
-            <button id="auth-submit-btn" type="submit" class="btn btn-primary btn-full" ${o?`disabled`:``}>
-              ${o?`Please wait...`:r===`register`?`Create Account & Start`:`Sign In`}
+            <button id="auth-submit-btn" type="submit" class="btn btn-primary btn-full" ${s?`disabled`:``}>
+              ${s?`Please wait...`:i===`register`?`Create Account & Start`:`Sign In`}
             </button>
           </form>
 
           <p class="small muted" style="text-align:center;margin:4px 0 0">
-            ${r===`register`?`The first account on this server becomes the admin. Every later account needs admin approval before it can sign in.`:`Forgot your password or username? Ask the admin to reset it in Settings.`}
+            ${i===`register`?`The first account on this server becomes the admin. Every later account needs admin approval before it can sign in.`:`Forgot your password or username? Ask the admin to reset it in Settings.`}
           </p>
 
           <button id="auth-skip-btn" class="btn btn-sm btn-pill" style="align-self:center;margin-top:4px">
@@ -1282,7 +1286,7 @@
           </button>
         </div>
       </div>
-    `,e.querySelector(`#auth-tab-login`)?.addEventListener(`click`,()=>{r=`login`,i=``,a=``,s()}),e.querySelector(`#auth-tab-register`)?.addEventListener(`click`,()=>{r=`register`,i=``,s()}),e.querySelector(`#auth-skip-btn`)?.addEventListener(`click`,()=>{n.onContinueOffline()}),e.querySelector(`#auth-form`)?.addEventListener(`submit`,async c=>{if(c.preventDefault(),o)return;let l=e.querySelector(`#auth-username`)?.value.trim()??``,u=e.querySelector(`#auth-password`)?.value??``,d=e.querySelector(`#auth-display-name`)?.value.trim()??``;o=!0,i=``,s();let f=r===`register`?await t.syncClient.register(l,d,u,t.store):await t.syncClient.login(l,u,t.store);o=!1,f.ok&&`pending`in f&&f.pending?(r=`login`,a=`Account created. Ask the admin to approve it, then sign in.`,s()):f.ok?await n.onAuthenticated():(i=f.error??`Authentication failed.`,s())})};s()}(E,w,{onAuthenticated:async()=>{O=!1,await w.refreshState(!1),Sb(w.profile.theme),r.setEnabled(w.profile.voiceEnabled),A()},onContinueOffline:()=>{O=!0,A()}});else{switch(T.style.display=``,T.innerHTML=function(e){let t=e===`session`||e===`program`?`today`:e===`practice`||e===`plan`||e===`runs`?`discover`:e===`insights`?`report`:e;return xb.map(e=>`<button class="nav-btn" data-route="${e.id}" ${e.id===t?`aria-current="page"`:``}>
+    `,e.querySelector(`#auth-retry-btn`)?.addEventListener(`click`,async()=>{if(s)return;s=!0,a=``,o=`Checking server connection...`,c();let e=await t.syncClient.checkHealth();s=!1,e.available?(o=`Connected to account server.`,i=e.hasUsers?`login`:`register`):(o=``,a=`Server still unreachable (/api/health did not respond).`),c()}),e.querySelector(`#auth-tab-login`)?.addEventListener(`click`,()=>{i=`login`,a=``,o=``,c()}),e.querySelector(`#auth-tab-register`)?.addEventListener(`click`,()=>{i=`register`,a=``,c()}),e.querySelector(`#auth-skip-btn`)?.addEventListener(`click`,()=>{n.onContinueOffline()}),e.querySelector(`#auth-form`)?.addEventListener(`submit`,async r=>{if(r.preventDefault(),s)return;let l=e.querySelector(`#auth-username`)?.value.trim()??``,u=e.querySelector(`#auth-password`)?.value??``,d=e.querySelector(`#auth-display-name`)?.value.trim()??``;s=!0,a=``,c();let f=i===`register`?await t.syncClient.register(l,d,u,t.store):await t.syncClient.login(l,u,t.store);s=!1,f.ok&&`pending`in f&&f.pending?(i=`login`,o=`Account created. Ask the admin to approve it, then sign in.`,c()):f.ok?await n.onAuthenticated():(a=f.error??`Authentication failed.`,c())})};c()}(E,w,{onAuthenticated:async()=>{O=!1,await w.refreshState(!1),Sb(w.profile.theme),r.setEnabled(w.profile.voiceEnabled),A()},onContinueOffline:()=>{O=!0,A()}});else{switch(T.style.display=``,T.innerHTML=function(e){let t=e===`session`||e===`program`?`today`:e===`practice`||e===`plan`||e===`runs`?`discover`:e===`insights`?`report`:e;return xb.map(e=>`<button class="nav-btn" data-route="${e.id}" ${e.id===t?`aria-current="page"`:``}>
           <span class="nav-icon">${e.icon}</span>
           <span class="nav-label">${e.label}</span>
         </button>`).join(``)}(_),function(){for(let e of T.querySelectorAll(`[data-route]`))e.addEventListener(`click`,()=>{let t=e.dataset.route;t&&w.navigate(t)})}(),k(),_){case`program`:{let e=v?C(v):void 0;e?c.render(E,e,w):pb(E,w);break}case`discover`:s.render(E,w);break;case`session`:o.render(E,w);break;case`practice`:s.render(E,w,`ai_coach`);break;case`plan`:a3(E,w);break;case`runs`:cb(E,w);break;case`insights`:case`report`:_b(E,w,`dashboard`);break;case`settings`:bb(E,w,Sb,()=>{O=!1,A()});break;default:pb(E,w)}window.scrollTo({top:0})}}if(k(),e.querySelector(`#quick-theme-btn`)?.addEventListener(`click`,async()=>{let e=document.documentElement.dataset.theme===`dark`||!document.documentElement.dataset.theme&&window.matchMedia(`(prefers-color-scheme: dark)`).matches?`light`:`dark`,n={...w.profile,theme:e};await t.saveProfile(n),Sb(e),await w.refreshState(!0),_===`settings`&&bb(E,w,Sb)}),window.addEventListener(`hashchange`,()=>{let e=Cb();_=e.route,v=e.programId,w.activeProgramId=e.programId,A()}),A(),`serviceWorker`in navigator){let e=!1;navigator.serviceWorker.addEventListener(`controllerchange`,()=>{e||(e=!0,window.location.reload())}),navigator.serviceWorker.register(`./sw.js`,{scope:`./`,updateViaCache:`none`}).then(e=>{e.update(),document.addEventListener(`visibilitychange`,()=>{document.visibilityState===`visible`&&e.update()})}).catch(()=>{})}})();

@@ -246,7 +246,7 @@ async function bootstrap(): Promise<void> {
     programCtrl.dispose();
 
     const st = syncClient.getStatus();
-    if (st.available && !st.signedIn && !allowOfflineGuest) {
+    if (!st.signedIn && !allowOfflineGuest) {
       bottomNav.style.display = 'none';
       updateHeaderBadge();
       renderAuthView(outlet, ctx, {

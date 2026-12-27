@@ -10,13 +10,21 @@ export function renderAuthView(
   ctx: AppContext,
   callbacks: AuthViewCallbacks,
 ): void {
-  const status = ctx.syncClient.getStatus();
-  let mode: 'login' | 'register' = status.hasUsers ? 'login' : 'register';
+  let status = ctx.syncClient.getStatus();
+  let mode: 'login' | 'register' = !status.available || status.hasUsers ? 'login' : 'register';
   let errorMsg = '';
   let infoMsg = '';
   let busy = false;
 
   const paint = () => {
+    status = ctx.syncClient.getStatus();
+    const serverOfflineBanner = !status.available
+      ? `<div class="panel-fault small stack-sm">
+          <div>Account server is not connected yet (<code>/api/health</code> unreachable). Make sure the cPanel Node.js app is running to sign in and sync separate accounts.</div>
+          <button id="auth-retry-btn" type="button" class="btn btn-sm btn-pill" ${busy ? 'disabled' : ''}>Retry Connection</button>
+        </div>`
+      : '';
+
     container.innerHTML = `
       <div class="auth-shell">
         <div class="hw-hero tone-cobalt" style="min-height:140px">
@@ -32,6 +40,7 @@ export function renderAuthView(
         </div>
 
         <div class="panel stack-sm">
+          ${serverOfflineBanner}
           <div class="auth-mode-tabs">
             <button id="auth-tab-login" class="pill-tab ${mode === 'login' ? 'is-active' : ''}" style="flex:1">Sign In</button>
             <button id="auth-tab-register" class="pill-tab ${mode === 'register' ? 'is-active' : ''}" style="flex:1">Create Account</button>
@@ -42,13 +51,13 @@ export function renderAuthView(
               mode === 'register'
                 ? `<div class="field">
                     <label for="auth-display-name">Display Name (shown on Together dashboard)</label>
-                    <input id="auth-display-name" class="input" type="text" maxlength="32" placeholder="e.g. Ahmad or Sarah" autocomplete="name" required />
+                    <input id="auth-display-name" class="input" type="text" maxlength="32" placeholder="e.g. Hafi or Lila" autocomplete="name" required />
                   </div>`
                 : ''
             }
             <div class="field">
               <label for="auth-username">Username</label>
-              <input id="auth-username" class="input" type="text" maxlength="24" placeholder="e.g. ahmad" autocomplete="username" autocapitalize="none" required />
+              <input id="auth-username" class="input" type="text" maxlength="24" placeholder="e.g. hafi" autocomplete="username" autocapitalize="none" required />
             </div>
             <div class="field">
               <label for="auth-password">Password</label>
@@ -78,6 +87,23 @@ export function renderAuthView(
       </div>
     `;
 
+    container.querySelector('#auth-retry-btn')?.addEventListener('click', async () => {
+      if (busy) return;
+      busy = true;
+      errorMsg = '';
+      infoMsg = 'Checking server connection...';
+      paint();
+      const next = await ctx.syncClient.checkHealth();
+      busy = false;
+      if (next.available) {
+        infoMsg = 'Connected to account server.';
+        mode = next.hasUsers ? 'login' : 'register';
+      } else {
+        infoMsg = '';
+        errorMsg = 'Server still unreachable (/api/health did not respond).';
+      }
+      paint();
+    });
     container.querySelector('#auth-tab-login')?.addEventListener('click', () => {
       mode = 'login';
       errorMsg = '';
