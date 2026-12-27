@@ -57,8 +57,26 @@ export function renderSettingsView(
       </div>
     `;
 
+  const androidBridge = (window as unknown as { SaitamaAndroid?: { changeServerUrl: () => void } })
+    .SaitamaAndroid;
+  const androidSectionHtml = androidBridge
+    ? `
+      <div class="panel stack-sm">
+        <div class="kicker">Android Focus App</div>
+        <div class="row-between">
+          <div>
+            <h2 style="margin:0">Screen-Awake Mode Active</h2>
+            <p class="small muted" style="margin:4px 0 0">Screen stays awake during workouts and camera access is bridged natively.</p>
+          </div>
+          <button id="btn-android-change-url" class="btn btn-sm btn-pill">Change Server URL</button>
+        </div>
+      </div>
+    `
+    : '';
+
   container.innerHTML = `
     <div class="stack">
+      ${androidSectionHtml}
       ${syncSectionHtml}
 
       <div class="panel stack-sm">
@@ -149,6 +167,10 @@ export function renderSettingsView(
       </div>
     </div>
   `;
+
+  container.querySelector('#btn-android-change-url')?.addEventListener('click', () => {
+    androidBridge?.changeServerUrl();
+  });
 
   container.querySelector('#btn-sync-auth')?.addEventListener('click', async () => {
     const pin = container.querySelector<HTMLInputElement>('#sync-pin-input')?.value.trim() ?? '';
