@@ -8,6 +8,7 @@ export function renderSettingsView(
   applyTheme: (pref: ThemePreference) => void,
 ): void {
   const p = ctx.profile;
+  const sync = ctx.syncClient.getStatus();
   const weightIds: StrengthExerciseId[] = [
     'goblet_squat',
     'floor_press',
@@ -18,12 +19,52 @@ export function renderSettingsView(
     'glute_bridge',
   ];
 
+  const syncSectionHtml = sync.available
+    ? sync.signedIn
+      ? `
+        <div class="panel stack-sm">
+          <div class="kicker">Cross-Device Server Sync</div>
+          <h2>cPanel Sync Active</h2>
+          <p class="small muted">Connected to your cPanel Node.js server. Workouts, runs, and settings save locally first and auto-sync between your phone and laptop.${sync.lastSyncedISO ? ` Last synced: ${sync.lastSyncedISO.slice(0, 19).replace('T', ' ')}` : ''}</p>
+          <div class="row">
+            <button id="btn-settings-sync-now" class="btn btn-primary btn-sm">Sync Now</button>
+            <button id="btn-settings-signout" class="btn btn-sm">Sign Out PIN</button>
+            <span id="sync-status-msg" class="small muted"></span>
+          </div>
+        </div>
+      `
+      : `
+        <div class="panel stack-sm">
+          <div class="kicker">Cross-Device Server Sync</div>
+          <h2>${sync.pinConfigured ? 'Sign In With Your PIN' : 'Set Up Your Personal Sync PIN'}</h2>
+          <p class="small muted">${
+            sync.pinConfigured
+              ? 'Enter your personal PIN to sync training logs between this device and your cPanel server.'
+              : 'Create a 4-32 character personal PIN once to protect your training database on cPanel. Use the same PIN on your phone and laptop.'
+          }</p>
+          <div class="row">
+            <input id="sync-pin-input" class="input" type="password" inputmode="numeric" placeholder="Enter PIN (min 4 chars)" style="max-width:240px" />
+            <button id="btn-sync-auth" class="btn btn-primary btn-sm">${sync.pinConfigured ? 'Sign In & Sync' : 'Create PIN & Sync'}</button>
+          </div>
+          <div id="sync-status-msg" class="small muted">${sync.lastError ?? ''}</div>
+        </div>
+      `
+    : `
+      <div class="panel stack-sm">
+        <div class="kicker">Storage Status</div>
+        <h2>Local Device Storage (IndexedDB)</h2>
+        <p class="small muted">Your workouts and runs are saved locally on this device. To enable automatic sync between your Android phone and laptop, run <code>server.cjs</code> via cPanel Setup Node.js App (or use JSON Backup Export/Import below).</p>
+      </div>
+    `;
+
   container.innerHTML = `
     <div class="stack">
+      ${syncSectionHtml}
+
       <div class="panel stack-sm">
         <div class="kicker">Profile & Baseline Test</div>
         <h1>Settings</h1>
-        <p class="small muted">All data stays locally in your browser IndexedDB. Nothing is sent to a backend server.</p>
+        <p class="small muted">Saved locally in IndexedDB and synced automatically when signed in to your cPanel server.</p>
 
         <h3>Baseline Test (sets Week 1 Saitama finisher to half of max)</h3>
         <div class="grid-2">
@@ -98,12 +139,51 @@ export function renderSettingsView(
 
         <div class="row" style="margin-top:8px">
           <button id="btn-save-settings" class="btn btn-primary">Save Settings</button>
-          <button id="btn-export-json" class="btn">Export Local Backup (JSON)</button>
+          <button id="btn-export-json" class="btn">Export Backup (JSON)</button>
+          <label class="btn" style="cursor:pointer">
+            Import Backup (JSON)
+            <input id="input-import-json" type="file" accept=".json,application/json" style="display:none" />
+          </label>
           <span id="settings-status" class="small muted"></span>
         </div>
       </div>
     </div>
   `;
+
+  container.querySelector('#btn-sync-auth')?.addEventListener('click', async () => {
+    const pin = container.querySelector<HTMLInputElement>('#sync-pin-input')?.value.trim() ?? '';
+    const msgEl = container.querySelector('#sync-status-msg');
+    if (pin.length < 4) {
+      if (msgEl) msgEl.textContent = 'PIN must be at least 4 characters.';
+      return;
+    }
+    const res = sync.pinConfigured
+      ? await ctx.syncClient.loginPin(pin)
+      : await ctx.syncClient.setupPin(pin);
+    if (!res.ok) {
+      if (msgEl) msgEl.textContent = res.error ?? 'Authentication failed.';
+      return;
+    }
+    await ctx.syncClient.pullAndMerge(ctx.store);
+    await ctx.syncClient.pushNow(ctx.store);
+    await ctx.refreshState(false);
+    renderSettingsView(container, ctx, applyTheme);
+  });
+
+  container.querySelector('#btn-settings-sync-now')?.addEventListener('click', async () => {
+    const msgEl = container.querySelector('#sync-status-msg');
+    if (msgEl) msgEl.textContent = 'Syncing...';
+    await ctx.syncClient.pullAndMerge(ctx.store);
+    const ok = await ctx.syncClient.pushNow(ctx.store);
+    await ctx.refreshState(false);
+    if (msgEl) msgEl.textContent = ok ? 'Synced cleanly.' : 'Sync failed (offline).';
+    renderSettingsView(container, ctx, applyTheme);
+  });
+
+  container.querySelector('#btn-settings-signout')?.addEventListener('click', () => {
+    ctx.syncClient.signOut();
+    renderSettingsView(container, ctx, applyTheme);
+  });
 
   container.querySelector('#btn-save-settings')?.addEventListener('click', async () => {
     const reducedVal = container.querySelector<HTMLSelectElement>('#set-reduced')?.value ?? 'off';
@@ -143,10 +223,10 @@ export function renderSettingsView(
     await ctx.store.saveProfile(nextProfile);
     ctx.voiceCoach.setEnabled(nextProfile.voiceEnabled);
     applyTheme(nextProfile.theme);
-    await ctx.refreshState();
+    await ctx.refreshState(true);
 
     const status = container.querySelector('#settings-status');
-    if (status) status.textContent = 'Settings saved locally.';
+    if (status) status.textContent = 'Settings saved.';
   });
 
   container.querySelector('#btn-export-json')?.addEventListener('click', async () => {
@@ -160,5 +240,20 @@ export function renderSettingsView(
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
+  });
+
+  container.querySelector<HTMLInputElement>('#input-import-json')?.addEventListener('change', async (e) => {
+    const file = (e.currentTarget as HTMLInputElement).files?.[0];
+    const status = container.querySelector('#settings-status');
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text());
+      await ctx.store.importAllState(parsed);
+      await ctx.refreshState(true);
+      if (status) status.textContent = 'Backup imported and synced.';
+      renderSettingsView(container, ctx, applyTheme);
+    } catch {
+      if (status) status.textContent = 'Invalid JSON backup file.';
+    }
   });
 }

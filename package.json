@@ -14,6 +14,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "preview": "vite preview",
+    "start": "node server.cjs",
     "package:cpanel": "node scripts/package-cpanel.mjs"
   },
   "dependencies": {

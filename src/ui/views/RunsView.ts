@@ -107,7 +107,7 @@ export function renderRunsView(container: HTMLElement, ctx: AppContext): void {
       updatedAtISO: new Date().toISOString(),
     };
     await ctx.store.saveDayLog(dayLog);
-    await ctx.refreshState();
+    await ctx.refreshState(true);
     renderRunsView(container, ctx);
   }
 
@@ -182,7 +182,8 @@ export function renderRunsView(container: HTMLElement, ctx: AppContext): void {
       const id = btn.dataset['delRun'];
       if (!id) return;
       await ctx.store.deleteRun(id);
-      await ctx.refreshState();
+      ctx.syncClient.markRunDeleted(id);
+      await ctx.refreshState(true);
       renderRunsView(container, ctx);
     });
   }

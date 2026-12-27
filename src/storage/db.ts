@@ -139,4 +139,24 @@ export class CoachStore {
     ]);
     return JSON.stringify({ exportedAt: new Date().toISOString(), profile, dayLogs, runs }, null, 2);
   }
+
+  async importAllState(payload: {
+    profile?: UserProfile | null;
+    dayLogs?: Record<string, DayLog> | null;
+    runs?: RunLog[] | null;
+  }): Promise<void> {
+    if (payload.profile) {
+      await this.saveProfile(payload.profile);
+    }
+    if (payload.dayLogs) {
+      for (const log of Object.values(payload.dayLogs)) {
+        await this.saveDayLog(log);
+      }
+    }
+    if (Array.isArray(payload.runs)) {
+      for (const run of payload.runs) {
+        await this.saveRun(run);
+      }
+    }
+  }
 }

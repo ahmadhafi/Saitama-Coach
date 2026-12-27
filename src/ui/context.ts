@@ -7,11 +7,21 @@ import type {
   WeekReconcileState,
 } from '../domain/types';
 import type { CoachStore } from '../storage/db';
+import type { SyncClient } from '../storage/syncClient';
 
-export type RouteId = 'today' | 'session' | 'practice' | 'plan' | 'runs' | 'report' | 'settings';
+export type RouteId =
+  | 'today'
+  | 'session'
+  | 'practice'
+  | 'insights'
+  | 'plan'
+  | 'runs'
+  | 'report'
+  | 'settings';
 
 export interface AppContext {
   store: CoachStore;
+  syncClient: SyncClient;
   voiceCoach: VoiceCoach;
   profile: UserProfile;
   todayISO: string;
@@ -21,6 +31,6 @@ export interface AppContext {
   weekStates: Map<string, WeekReconcileState>;
   activeMinimumMode: boolean;
   navigate(route: RouteId): void;
-  refreshState(): Promise<void>;
+  refreshState(pushToServer?: boolean): Promise<void>;
   setActiveMinimumMode(enabled: boolean): void;
 }

@@ -409,7 +409,7 @@ export class SessionViewController {
       this.completionMessages = messages;
       await ctx.store.saveProfile(nextProfile);
       await ctx.store.saveDayLog(dayLog);
-      await ctx.refreshState();
+      await ctx.refreshState(true);
       this.render(container, ctx);
     });
   }
