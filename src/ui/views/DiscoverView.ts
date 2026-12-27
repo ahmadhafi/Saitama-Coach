@@ -34,8 +34,8 @@ export class DiscoverViewController {
         <div class="kicker">Discover Programs & Tools</div>
         <div class="scroll-strip">
           <button class="pill-tab ${this.subTab === 'challenges' ? 'is-active' : ''}" data-disc-tab="challenges">Challenges</button>
+          <button class="pill-tab ${this.subTab === 'plan' ? 'is-active' : ''}" data-disc-tab="plan">No-Gym Plan</button>
           <button class="pill-tab ${this.subTab === 'ai_coach' ? 'is-active' : ''}" data-disc-tab="ai_coach">AI Form Coach</button>
-          <button class="pill-tab ${this.subTab === 'plan' ? 'is-active' : ''}" data-disc-tab="plan">2027 Plan (.ics)</button>
           <button class="pill-tab ${this.subTab === 'runs' ? 'is-active' : ''}" data-disc-tab="runs">Runs & GPX</button>
         </div>
       </div>
