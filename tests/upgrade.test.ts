@@ -95,10 +95,22 @@ describe('3D Sprite Assets, Expanded Home Programs & Indonesian Coaching', () =>
     setLang('id');
   });
 
-  it('maps ALL exercises (including Push-Up Hold, Cobra Stretch, and Aerobic moves) to photorealistic Nano Banana 3 sprites', () => {
+  it('maps ALL exercises (including all 12 Wave 1 specialized movements & Aerobic moves) to exact Nano Banana 3 sprites', () => {
     expect(resolveMovementVisualId('Push-Up Hold', 'core_hold')).toBe('plank_hold');
     expect(resolveMovementVisualId('Cobra Stretch', 'core_hold')).toBe('cobra_stretch');
     expect(resolveMovementVisualId("Child's Pose", 'core_hold')).toBe('child_pose');
+    expect(resolveMovementVisualId('Side-Lying Floor Stretch Left', 'core_hold')).toBe('side_lying_stretch');
+    expect(resolveMovementVisualId('Side Plank Left', 'core_hold')).toBe('side_plank');
+    expect(resolveMovementVisualId('Superman Back Extension', 'core_hold')).toBe('superman');
+    expect(resolveMovementVisualId('Standing Quad Stretch Left', 'reverse_lunge')).toBe('quad_stretch');
+    expect(resolveMovementVisualId('Seated Hamstring Stretch', 'core_hold')).toBe('hamstring_stretch');
+    expect(resolveMovementVisualId('Seated Palms-Up Wrist Curl', 'curl')).toBe('wrist_curl');
+    expect(resolveMovementVisualId('Chair Triceps Dips', 'tricep_ext')).toBe('chair_dip');
+    expect(resolveMovementVisualId('Standing Dumbbell Calf Raise', 'leg_raise')).toBe('calf_raise');
+    expect(resolveMovementVisualId('90-Degree Wall Sit', 'core_hold')).toBe('wall_sit');
+    expect(resolveMovementVisualId('Bicycle Crunches', 'situp')).toBe('bicycle_crunch');
+    expect(resolveMovementVisualId('Chest Opener Stretch', 'lateral_raise')).toBe('chest_stretch');
+    expect(resolveMovementVisualId('Bulgarian Split Squat Left', 'reverse_lunge')).toBe('bulgarian_split');
     expect(resolveMovementVisualId('Glute Bridge', 'core_hold')).toBe('glute_bridge');
     expect(resolveMovementVisualId('Mountain Climber', 'core_hold')).toBe('mountain_climber');
     expect(resolveMovementVisualId('Jumping Jacks', 'squat')).toBe('jumping_jacks');
@@ -148,17 +160,8 @@ describe('3D Sprite Assets, Expanded Home Programs & Indonesian Coaching', () =>
       expect(chestImgs.has(img)).toBe(false);
     }
 
-    // Guardrail: never allow misleading movements that lack their own dedicated Nano Banana 3 sprite
-    const forbiddenUntilSpriteReady = [
-      'side-lying floor stretch',
-      'spine lumbar twist',
-      'standing quad stretch',
-      'seated hamstring stretch',
-      'side plank',
-      'chair triceps dips',
-      'wall sit',
-      'dead bug',
-    ];
+    // Guardrail: never allow movements that still lack their own dedicated Nano Banana 3 sprite
+    const forbiddenUntilSpriteReady = ['dead bug', 'biceps wall stretch', 'finger rolls', 'plate pinch'];
     for (const prog of WORKOUT_PROGRAMS) {
       for (const step of buildStructuredProgramSteps(prog)) {
         const lower = step.name.toLowerCase();

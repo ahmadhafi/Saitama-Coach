@@ -32,7 +32,19 @@ export type SpriteVisualId =
   | 'mountain_climber'
   | 'burpee'
   | 'skater_hop'
-  | 'butt_kicks';
+  | 'butt_kicks'
+  | 'side_lying_stretch'
+  | 'side_plank'
+  | 'superman'
+  | 'quad_stretch'
+  | 'hamstring_stretch'
+  | 'wrist_curl'
+  | 'chair_dip'
+  | 'calf_raise'
+  | 'wall_sit'
+  | 'bicycle_crunch'
+  | 'chest_stretch'
+  | 'bulgarian_split';
 
 export type MovementVisualId = SpriteVisualId;
 
@@ -61,6 +73,18 @@ export const ALL_SPRITE_VISUAL_IDS: ReadonlyArray<SpriteVisualId> = [
   'burpee',
   'skater_hop',
   'butt_kicks',
+  'side_lying_stretch',
+  'side_plank',
+  'superman',
+  'quad_stretch',
+  'hamstring_stretch',
+  'wrist_curl',
+  'chair_dip',
+  'calf_raise',
+  'wall_sit',
+  'bicycle_crunch',
+  'chest_stretch',
+  'bulgarian_split',
 ];
 
 const SPRITE_SET = new Set<string>(ALL_SPRITE_VISUAL_IDS);
@@ -71,7 +95,7 @@ export function isSpriteVisual(id: MovementVisualId): id is SpriteVisualId {
 
 /**
  * Resolves EVERY exercise name (strength, dumbbell, stretch, mobility, core, and aerobic)
- * to its exact matching photorealistic Nano Banana 3 studio sprite sheet.
+ * to its exact matching photorealistic Nano Banana 3 studio sprite sheet (36 unique sheets).
  */
 export function resolveMovementVisualId(
   exerciseName: string,
@@ -79,18 +103,20 @@ export function resolveMovementVisualId(
 ): SpriteVisualId {
   const n = exerciseName.toLowerCase();
 
-  // Exact stretches & mobility
+  // Exact stretches & mobility (each with its own dedicated Nano Banana 3 studio sprite!)
+  if (n.includes('side-lying') || n.includes('side lying') || n.includes('lumbar') || n.includes('spine twist')) {
+    return 'side_lying_stretch';
+  }
   if (n.includes('cobra')) return 'cobra_stretch';
   if (n.includes('child') || n.includes('cat-cow') || n.includes('cat cow')) return 'child_pose';
-  if (n.includes('hamstring stretch')) return 'rdl';
-  if (n.includes('quad stretch')) return 'reverse_lunge';
-  if (n.includes('tricep') && n.includes('stretch')) return 'tricep_ext';
-  if (n.includes('chest opener') || n.includes('chest stretch') || n.includes('doorway') || n.includes('arm & wrist stretch') || n.includes('full-body stretch')) {
-    return 'lateral_raise';
+  if (n.includes('hamstring stretch')) return 'hamstring_stretch';
+  if (n.includes('quad stretch')) return 'quad_stretch';
+  if (n.includes('chest opener') || n.includes('chest stretch') || n.includes('doorway')) {
+    return 'chest_stretch';
   }
-  if (n.includes('lumbar') || n.includes('spine') || n.includes('side-lying')) return 'child_pose';
+  if (n.includes('tricep') && n.includes('stretch')) return 'tricep_ext';
 
-  // Exact aerobic & cardio movements (Girlfriend's Aerobic request + Fat Burn)
+  // Exact aerobic & cardio movements
   if (n.includes('burpee') || n.includes('squat thrust')) return 'burpee';
   if (n.includes('skater') || n.includes('step-touch') || n.includes('step touch') || n.includes('side hop') || n.includes('shuffle')) {
     return 'skater_hop';
@@ -102,20 +128,28 @@ export function resolveMovementVisualId(
   }
   if (n.includes('mountain climber')) return 'mountain_climber';
 
-  // Exact core, glutes & holds (fixes Pic 1 Push-Up Hold + Planks!)
+  // Exact core, glutes & specialized home exercises
+  if (n.includes('side plank') || n.includes('side bridge')) return 'side_plank';
+  if (n.includes('superman') || n.includes('swimmer')) return 'superman';
+  if (n.includes('bicycle') || n.includes('crossover crunch')) return 'bicycle_crunch';
   if (n.includes('glute bridge') || n.includes('hip thrust')) return 'glute_bridge';
-  if (n.includes('russian twist') || n.includes('bicycle') || n.includes('crossover')) return 'russian_twist';
-  if (n.includes('leg raise') || n.includes('flutter') || n.includes('dead bug') || n.includes('scissor')) return 'leg_raise';
-  if (n.includes('plank') || n.includes('push-up hold') || n.includes('push up hold') || n.includes('superman') || n.includes('swimmer')) {
-    return 'plank_hold';
-  }
+  if (n.includes('russian twist')) return 'russian_twist';
+  if (n.includes('leg raise') || n.includes('flutter') || n.includes('scissor')) return 'leg_raise';
+  if (n.includes('plank') || n.includes('push-up hold') || n.includes('push up hold')) return 'plank_hold';
 
-  // Exact dumbbell & bodyweight strength movements
+  // Exact specialized dumbbell & bodyweight strength movements
+  if (n.includes('chair') && n.includes('dip')) return 'chair_dip';
+  if (n.includes('wrist curl') || n.includes('wrist') && n.includes('curl')) return 'wrist_curl';
+  if (n.includes('calf')) return 'calf_raise';
+  if (n.includes('wall sit')) return 'wall_sit';
+  if (n.includes('bulgarian') || n.includes('split squat')) return 'bulgarian_split';
+
+  // Core dumbbell & bodyweight strength movements
   if (n.includes('goblet') || n.includes('sumo') || n.includes('clean & press') || n.includes('squat & overhead')) {
     return 'goblet_squat';
   }
-  if (n.includes('lunge') || n.includes('bulgarian') || n.includes('split squat')) return 'reverse_lunge';
-  if (n.includes('squat') || n.includes('wall sit') || n.includes('calf')) return 'squat';
+  if (n.includes('lunge')) return 'reverse_lunge';
+  if (n.includes('squat')) return 'squat';
   if (n.includes('rdl') || n.includes('deadlift')) return 'rdl';
   if (n.includes('floor press') || n.includes('squeeze press') || n.includes('floor fly') || n.includes('skullcrusher') || n.includes('pullover')) {
     return 'floor_press';
@@ -124,12 +158,8 @@ export function resolveMovementVisualId(
   if (n.includes('overhead press') || n.includes('arnold') || n.includes('curl to press')) return 'overhead_press';
   if (n.includes('row') || n.includes('reverse fly') || n.includes('shrug')) return 'row';
   if (n.includes('tricep') || n.includes('kickback') || n.includes('dip')) return 'tricep_ext';
-  if (n.includes('curl') || n.includes('wrist') || n.includes('finger') || n.includes('pronation') || n.includes('zottman') || n.includes('farmer') || n.includes('pinch') || n.includes('fist')) {
-    return 'curl';
-  }
-  if (n.includes('lateral') || n.includes('front raise') || n.includes('arm circle') || n.includes('arm swing') || n.includes('punch')) {
-    return 'lateral_raise';
-  }
+  if (n.includes('curl') || n.includes('zottman') || n.includes('farmer') || n.includes('pinch')) return 'curl';
+  if (n.includes('lateral') || n.includes('front raise')) return 'lateral_raise';
   if (n.includes('sit-up') || n.includes('situp') || n.includes('crunch') || n.includes('heel touch') || n.includes('v-up') || n.includes('v up')) {
     return 'situp';
   }
@@ -181,6 +211,66 @@ const VISUAL_CUES: Partial<Record<SpriteVisualId, VisualCueMeta>> = {
     phases: ['START POSITION', 'CONTROLLED LOWER', 'HOLD STEADY', 'CONTROLLED RETURN'],
     cueId: 'Duduk perlahan ke tumit — panjangkan lengan & tarik napas dalam',
     cueEn: 'Sit hips back to heels — reach arms long and breathe deeply',
+  },
+  side_lying_stretch: {
+    phases: ['START POSITION', 'CONTROLLED RAISE', 'HOLD STEADY', 'CONTROLLED RETURN'],
+    cueId: 'Buka lengan atas perlahan ke belakang — jaga lutut tetap rapat di matras',
+    cueEn: 'Open top arm slowly backward — keep knees stacked on the mat',
+  },
+  side_plank: {
+    phases: ['START POSITION', 'DRIVE PHASE', 'HOLD STEADY', 'CORE CONTROL'],
+    cueId: 'Angkat pinggul membentuk garis lurus diagonal — kencangkan perut samping',
+    cueEn: 'Lift hips into one straight diagonal line — brace obliques tight',
+  },
+  superman: {
+    phases: ['START POSITION', 'CONTROLLED RAISE', 'FULL TOP HIT', 'CONTROLLED LOWER'],
+    cueId: 'Angkat dada, lengan & paha bersamaan — jaga leher tetap netral',
+    cueEn: 'Lift chest, arms & thighs together — keep neck neutral looking down',
+  },
+  quad_stretch: {
+    phases: ['START POSITION', 'CONTROLLED RAISE', 'HOLD STEADY', 'CONTROLLED RETURN'],
+    cueId: 'Tarik tumit lembut ke arah bokong — rapatkan lutut & tegakkan dada',
+    cueEn: 'Pull heel gently toward glute — keep knees together and chest tall',
+  },
+  hamstring_stretch: {
+    phases: ['START POSITION', 'CONTROLLED LOWER', 'HOLD STEADY', 'CONTROLLED RETURN'],
+    cueId: 'Condongkan tubuh ke depan dari pinggul dengan punggung tetap panjang',
+    cueEn: 'Hinge gently forward from hips with a long spine toward ankles',
+  },
+  wrist_curl: {
+    phases: ['START POSITION', 'DRIVE PHASE', 'FULL CONTRACTION', 'CONTROLLED LOWER'],
+    cueId: 'Tumpu lengan bawah rapat di paha — gerakkan hanya pergelangan tangan',
+    cueEn: 'Rest forearms flat on thighs — curl strictly through wrists only',
+  },
+  chair_dip: {
+    phases: ['START POSITION', 'CONTROLLED LOWER', 'FULL DEPTH HIT', 'PRESS TO LOCKOUT'],
+    cueId: 'Tekuk siku lurus ke belakang hingga 90° — jaga punggung dekat kursi',
+    cueEn: 'Bend elbows straight back to 90° — keep torso close to the chair',
+  },
+  calf_raise: {
+    phases: ['START POSITION', 'DRIVE PHASE', 'FULL CONTRACTION', 'CONTROLLED LOWER'],
+    cueId: 'Jinjit setinggi mungkin, tahan 1 detik di puncak, lalu turun perlahan',
+    cueEn: 'Rise high onto tiptoes, pause 1s at peak squeeze, lower slowly',
+  },
+  wall_sit: {
+    phases: ['START POSITION', 'CONTROLLED LOWER', 'HOLD STEADY', 'DRIVE TO LOCKOUT'],
+    cueId: 'Tempel punggung rata di dinding — tekuk lutut 90° sejajar lantai',
+    cueEn: 'Press back flat against wall — hold thighs parallel at 90 degrees',
+  },
+  bicycle_crunch: {
+    phases: ['START POSITION', 'CORE CONTROL', 'START POSITION', 'CORE CONTROL'],
+    cueId: 'Putar siku ke lutut berlawanan sambil meluruskan kaki satunya rendah',
+    cueEn: 'Twist opposite elbow to knee while extending the other leg low',
+  },
+  chest_stretch: {
+    phases: ['START POSITION', 'CONTROLLED RAISE', 'HOLD STEADY', 'CONTROLLED RETURN'],
+    cueId: 'Tautkan tangan di belakang punggung — buka dada lebar & tarik napas dalam',
+    cueEn: 'Clasp hands behind back — open chest wide and squeeze shoulder blades',
+  },
+  bulgarian_split: {
+    phases: ['START POSITION', 'CONTROLLED LOWER', 'FULL DEPTH HIT', 'DRIVE TO LOCKOUT'],
+    cueId: 'Turunkan pinggul lurus ke bawah hingga paha depan sejajar lantai',
+    cueEn: 'Lower hips straight down until front thigh is parallel to floor',
   },
   glute_bridge: {
     phases: ['START POSITION', 'DRIVE PHASE', 'FULL TOP HIT', 'CONTROLLED RETURN'],

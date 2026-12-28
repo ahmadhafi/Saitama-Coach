@@ -1,4 +1,4 @@
-const CACHE_NAME = 'saitama-project-v21';
+const CACHE_NAME = 'saitama-project-v22';
 
 const APP_SHELL = [
   './',
@@ -13,6 +13,18 @@ const APP_SHELL = [
   './images/challenge-lowerbody.jpg',
   './images/focus-arm.jpg',
   './images/hero-saitama.jpg',
+  './sprites/side_lying_stretch.jpg',
+  './sprites/side_plank.jpg',
+  './sprites/superman.jpg',
+  './sprites/quad_stretch.jpg',
+  './sprites/hamstring_stretch.jpg',
+  './sprites/wrist_curl.jpg',
+  './sprites/chair_dip.jpg',
+  './sprites/calf_raise.jpg',
+  './sprites/wall_sit.jpg',
+  './sprites/bicycle_crunch.jpg',
+  './sprites/chest_stretch.jpg',
+  './sprites/bulgarian_split.jpg',
   './sprites/plank_hold.jpg',
   './sprites/cobra_stretch.jpg',
   './sprites/child_pose.jpg',
