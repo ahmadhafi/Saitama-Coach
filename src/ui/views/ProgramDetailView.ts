@@ -1,26 +1,122 @@
 import { renderDemoCanvas } from '../../cv/exercises/formDemoAnimator';
-import type { WorkoutProgram, WorkoutStep } from '../../domain/workouts';
+import { WORKOUT_PROGRAMS, type WorkoutProgram, type WorkoutStep } from '../../domain/workouts';
 import type { DayLog, WorkoutHistoryEntry } from '../../domain/types';
 import { CameraCoachPanel } from '../components/CameraCoachPanel';
 import type { AppContext } from '../context';
 
-/**
- * Replicates Home Workout UI.mp4's Day Detail -> Exercise Detail Sheet (with editable REPS,
- * animated skeletal demo, INSTRUCTIONS, FOCUS AREA) -> Guided AI Camera / Timer Workout Player.
- */
+interface ProgramCustomization {
+  steps: WorkoutStep[];
+  restTimerSec: number;
+  forceMode: 'auto' | 'reps' | 'time';
+}
+
+const STORAGE_PREFIX = 'saitama_prog_custom_v1_';
+
+const SVG_BACK = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>`;
+const SVG_SETTINGS = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="14" y2="12"/><line x1="4" y1="17" x2="11" y2="17"/><circle cx="17.5" cy="15.5" r="2.5"/><path d="M17.5 11.5V13M17.5 18v1.5M13.5 15.5H15M20 15.5h1.5"/></svg>`;
+const SVG_DRAG = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="5" y1="9" x2="19" y2="9"/><line x1="5" y1="15" x2="19" y2="15"/></svg>`;
+const SVG_REPLACE = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 2 21 6 17 10"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 22 3 18 7 14"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>`;
+const SVG_CLOCK = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>`;
+const SVG_LIST = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>`;
+const SVG_PREV = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="5" x2="6" y2="19"/><polygon points="18 5 9 12 18 19 18 5" fill="currentColor"/></svg>`;
+const SVG_NEXT = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="5" x2="18" y2="19"/><polygon points="6 5 15 12 6 19 6 5" fill="currentColor"/></svg>`;
+const SVG_CLOSE = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
+
+function formatDuration(sec: number): string {
+  const s = Math.max(5, Math.round(sec));
+  const mm = String(Math.floor(s / 60)).padStart(2, '0');
+  const ss = String(s % 60).padStart(2, '0');
+  return `${mm}:${ss}`;
+}
+
+function formatStepTarget(step: WorkoutStep, forceMode: 'auto' | 'reps' | 'time'): string {
+  const mode = forceMode === 'auto' ? step.mode : forceMode;
+  if (mode === 'time') return formatDuration(step.targetValue);
+  return `x${step.targetValue}${step.sets && step.sets > 1 ? ` × ${step.sets}` : ''}`;
+}
+
+function buildCommonMistakes(step: WorkoutStep): Array<{ title: string; desc: string }> {
+  const n = step.name.toLowerCase();
+  if (n.includes('squat')) {
+    return [
+      { title: 'Knees caving inward', desc: 'Push knees out in line with your toes throughout the descent and drive.' },
+      { title: 'Lifting heels off floor', desc: 'Keep weight balanced across midfoot with heels planted flat.' },
+      { title: 'Stopping too shallow', desc: 'Lower until your hip crease reaches knee height for full benefit.' },
+    ];
+  }
+  if (n.includes('push') || n.includes('press')) {
+    return [
+      { title: 'Hips sagging or piking', desc: 'Brace your core and glutes to hold one rigid straight line.' },
+      { title: 'Flaring elbows out 90°', desc: 'Keep elbows tucked roughly 45° from your torso to protect shoulders.' },
+      { title: 'Short range of motion', desc: 'Lower with control and press to full lockout on every rep.' },
+    ];
+  }
+  if (n.includes('crunch') || n.includes('sit') || n.includes('abs') || n.includes('plank') || n.includes('twist')) {
+    return [
+      { title: 'Pulling on your neck', desc: 'Rest fingertips lightly behind your ears and lead the curl with your chest.' },
+      { title: 'Using momentum', desc: 'Move smoothly and pause briefly at the top squeeze instead of swinging.' },
+      { title: 'Holding your breath', desc: 'Exhale steadily as you crunch or brace to keep core tension.' },
+    ];
+  }
+  return [
+    { title: 'Rushing the tempo', desc: 'Take 2 seconds on the lowering phase for better muscle control.' },
+    { title: 'Rounding the lower back', desc: 'Keep your chest proud and spine neutral throughout the movement.' },
+    { title: 'Incomplete range', desc: 'Control both the bottom stretch and the full top contraction.' },
+  ];
+}
+
+function buildBreathingTips(step: WorkoutStep): string[] {
+  if (step.mode === 'time') {
+    return [
+      'Take slow, steady breaths through your nose and mouth.',
+      'Never hold your breath during isometric holds.',
+      'Exhale gently as you brace your core tighter.',
+    ];
+  }
+  return [
+    'Inhale on the easier lowering phase.',
+    'Exhale steadily as you push, lift, or crunch upward.',
+    'Pause briefly at lockout to reset posture before the next rep.',
+  ];
+}
+
+function getAllAlternativeSteps(currentName: string): WorkoutStep[] {
+  const seen = new Set<string>([currentName.toLowerCase()]);
+  const out: WorkoutStep[] = [];
+  for (const prog of WORKOUT_PROGRAMS) {
+    for (const ex of prog.exercises) {
+      const k = ex.name.toLowerCase();
+      if (!seen.has(k)) {
+        seen.add(k);
+        out.push({ ...ex });
+      }
+    }
+  }
+  return out;
+}
+
 export class ProgramDetailController {
   private cameraPanel: CameraCoachPanel | null = null;
   private modalRaf: number | null = null;
   private timerInterval: number | null = null;
-  private viewMode: 'list' | 'playing' | 'summary' = 'list';
+  private viewMode: 'list' | 'edit' | 'playing' | 'rest' | 'summary' = 'list';
   private inspectIdx: number | null = null;
+  private inspectTab: 'demo' | 'howto' = 'demo';
+  private settingsOpen = false;
+  private replaceIdx: number | null = null;
+
   private playIdx = 0;
-  private customTargets = new Map<number, number>();
+  private restTimerLeft = 0;
   private startedAtMs = 0;
   private totalCameraValid = 0;
   private totalCameraRejected = 0;
   private completedCount = 0;
   private timerLeft = 0;
+
+  private loadedProgramId: string | null = null;
+  private steps: WorkoutStep[] = [];
+  private restTimerSec = 15;
+  private forceMode: 'auto' | 'reps' | 'time' = 'auto';
 
   dispose(): void {
     this.cameraPanel?.dispose();
@@ -39,92 +135,169 @@ export class ProgramDetailController {
     this.dispose();
     this.viewMode = 'list';
     this.inspectIdx = null;
+    this.inspectTab = 'demo';
+    this.settingsOpen = false;
+    this.replaceIdx = null;
     this.playIdx = 0;
-    this.customTargets.clear();
+    this.loadedProgramId = null;
     this.totalCameraValid = 0;
     this.totalCameraRejected = 0;
     this.completedCount = 0;
   }
 
-  private targetFor(step: WorkoutStep, idx: number): number {
-    return this.customTargets.get(idx) ?? step.targetValue;
+  private ensureProgramLoaded(program: WorkoutProgram): void {
+    if (this.loadedProgramId === program.id && this.steps.length > 0) return;
+    this.loadedProgramId = program.id;
+    try {
+      const raw = localStorage.getItem(STORAGE_PREFIX + program.id);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<ProgramCustomization>;
+        if (Array.isArray(parsed.steps) && parsed.steps.length > 0) {
+          this.steps = parsed.steps;
+          this.restTimerSec = typeof parsed.restTimerSec === 'number' ? parsed.restTimerSec : 15;
+          this.forceMode = parsed.forceMode ?? 'auto';
+          return;
+        }
+      }
+    } catch {
+      // Fallback to default program steps
+    }
+    this.steps = program.exercises.map((s) => ({ ...s, instructions: [...s.instructions], focusAreas: [...s.focusAreas] }));
+    this.restTimerSec = 15;
+    this.forceMode = 'auto';
+  }
+
+  private persistCustomization(program: WorkoutProgram): void {
+    try {
+      const payload: ProgramCustomization = {
+        steps: this.steps,
+        restTimerSec: this.restTimerSec,
+        forceMode: this.forceMode,
+      };
+      localStorage.setItem(STORAGE_PREFIX + program.id, JSON.stringify(payload));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+
+  private resetCustomization(program: WorkoutProgram): void {
+    this.steps = program.exercises.map((s) => ({ ...s, instructions: [...s.instructions], focusAreas: [...s.focusAreas] }));
+    this.restTimerSec = 15;
+    this.forceMode = 'auto';
+    try {
+      localStorage.removeItem(STORAGE_PREFIX + program.id);
+    } catch {
+      // Ignore
+    }
+  }
+
+  private effectiveMode(step: WorkoutStep): 'reps' | 'time' {
+    return this.forceMode === 'auto' ? step.mode : this.forceMode;
+  }
+
+  private adjustStepValue(idx: number, deltaSign: 1 | -1, program: WorkoutProgram): number {
+    const step = this.steps[idx];
+    if (!step) return 0;
+    const mode = this.effectiveMode(step);
+    const delta = mode === 'time' ? 5 * deltaSign : deltaSign;
+    const minVal = mode === 'time' ? 10 : 1;
+    const maxVal = mode === 'time' ? 300 : 200;
+    step.targetValue = Math.min(maxVal, Math.max(minVal, step.targetValue + delta));
+    this.persistCustomization(program);
+    return step.targetValue;
   }
 
   render(container: HTMLElement, program: WorkoutProgram, ctx: AppContext): void {
     this.dispose();
+    this.ensureProgramLoaded(program);
     const dayNum = ctx.profile.challengeProgress?.[program.id] ?? 1;
 
     if (this.viewMode === 'summary') {
       this.renderSummary(container, program, dayNum, ctx);
       return;
     }
-
+    if (this.viewMode === 'rest') {
+      this.renderRest(container, program, ctx);
+      return;
+    }
     if (this.viewMode === 'playing') {
       this.renderPlayer(container, program, dayNum, ctx);
       return;
     }
+    if (this.viewMode === 'edit') {
+      this.renderEditMode(container, program, ctx);
+      return;
+    }
 
-    const rowsHtml = program.exercises
+    const rowsHtml = this.steps
       .map((ex, i) => {
-        const val = this.targetFor(ex, i);
-        const valLabel =
-          ex.mode === 'time'
-            ? `00:${String(val).padStart(2, '0')}`
-            : `x${val}${ex.sets && ex.sets > 1 ? ` (${ex.sets} sets)` : ''}`;
-        const aiTag = ex.cameraId ? 'AI Camera Form' : ex.mode === 'time' ? 'Timer' : 'Manual';
+        const valLabel = formatStepTarget(ex, this.forceMode);
+        const thumbText = ex.cameraId ? 'AI' : this.effectiveMode(ex) === 'time' ? 'SEC' : 'REP';
         return `
-          <button class="ex-list-row" data-inspect-idx="${i}">
-            <div class="ex-thumb">${ex.cameraId ? 'AI' : ex.mode === 'time' ? 'TM' : 'DB'}</div>
-            <div class="ex-row-body">
-              <div class="ex-row-title">${ex.name}</div>
-              <div class="small muted tabular">${valLabel} &nbsp;|&nbsp; ${aiTag}</div>
-            </div>
-            <span class="small accent-text" style="font-weight:600">Details</span>
-          </button>
+          <div class="hw-ex-row">
+            <div class="hw-ex-drag" aria-hidden="true">${SVG_DRAG}</div>
+            <button class="hw-ex-thumb-btn" data-inspect-idx="${i}" aria-label="View ${ex.name}">${thumbText}</button>
+            <button class="hw-ex-main" data-inspect-idx="${i}">
+              <span class="hw-ex-name">${ex.name}</span>
+              <span class="hw-ex-sub tabular">${valLabel}</span>
+            </button>
+            <button class="hw-ex-replace" data-replace-idx="${i}" aria-label="Replace ${ex.name}" title="Replace">${SVG_REPLACE}</button>
+          </div>
         `;
       })
       .join('');
 
     container.innerHTML = `
-      <div class="stack">
-        <div class="hw-hero tone-${program.cardTone}">
-          <img class="hw-card-bg" src="${program.image}" alt="${program.title}" />
-          <div class="hw-card-scrim"></div>
-          <div class="hw-card-content">
-            <div class="row-between">
-              <button id="btn-prog-back" class="btn btn-sm btn-pill hw-ghost-btn">&larr; Back</button>
-              <span class="small" style="color:rgba(255,255,255,0.9)">${program.equipment}</span>
-            </div>
-            <div style="margin-top:12px">
-              <div class="hw-hero-kicker">${program.isChallenge ? `DAY ${dayNum} OF ${program.daysTotal}` : program.bodyFocus ?? program.category}</div>
-              <h1 style="margin:3px 0 4px;color:#fff">${program.title}</h1>
-              <div class="small tabular" style="color:rgba(255,255,255,0.9)">${program.durationMins} mins &nbsp;&bull;&nbsp; ${program.exercises.length} Exercises</div>
-            </div>
-            <button id="btn-prog-start-top" class="btn btn-primary btn-full" style="margin-top:10px">Start Workout</button>
+      <div class="hw-detail-wrap">
+        <div class="hw-detail-hero">
+          <img src="${program.image}" alt="${program.title}" />
+          <div class="hw-detail-hero-scrim"></div>
+          <div class="hw-detail-hero-top">
+            <button id="btn-prog-back" class="hw-icon-btn" aria-label="Back">${SVG_BACK}</button>
           </div>
         </div>
 
-        <div class="panel stack-sm">
-          <div class="row-between">
+        <div class="hw-detail-sheet">
+          <div class="hw-detail-title-row">
+            <h1 class="hw-detail-title">${program.isChallenge ? `DAY ${dayNum}` : program.title}</h1>
+            <button id="btn-open-settings" class="hw-icon-btn-plain" aria-label="Workout Settings" title="Workout Settings">${SVG_SETTINGS}</button>
+          </div>
+
+          <div class="hw-detail-meta tabular">
+            <span class="hw-meta-item">${SVG_CLOCK} ${program.durationMins} mins</span>
+            <span class="hw-meta-item">${SVG_LIST} ${this.steps.length} Exercises</span>
+          </div>
+
+          <button id="btn-prog-start-top" class="hw-pill-cta">Start</button>
+
+          <div class="hw-ex-header">
             <h2>Exercises</h2>
-            <span class="small muted">Tap any exercise to view demo & edit reps</span>
+            <button id="btn-open-edit" class="hw-link-btn">Edit &rsaquo;</button>
           </div>
-          <div class="ex-list">
-            ${rowsHtml}
-          </div>
+
+          <div class="hw-ex-list">${rowsHtml}</div>
         </div>
 
-        <button id="btn-prog-start-bottom" class="btn btn-primary btn-full">Start</button>
+        <div class="hw-sticky-start">
+          <button id="btn-prog-start-bottom" class="hw-pill-cta">Start</button>
+        </div>
 
-        <div id="ex-detail-modal-host"></div>
+        <div id="hw-modal-host"></div>
       </div>
     `;
 
-    container.querySelector('#btn-prog-back')?.addEventListener('click', () => {
-      ctx.navigate('today');
+    container.querySelector('#btn-prog-back')?.addEventListener('click', () => ctx.navigate('today'));
+    container.querySelector('#btn-open-settings')?.addEventListener('click', () => {
+      this.settingsOpen = true;
+      this.renderModals(container, program, ctx);
+    });
+    container.querySelector('#btn-open-edit')?.addEventListener('click', () => {
+      this.viewMode = 'edit';
+      this.render(container, program, ctx);
     });
 
     const startWorkout = () => {
+      ctx.voiceCoach.unlock();
       this.viewMode = 'playing';
       this.playIdx = 0;
       this.startedAtMs = Date.now();
@@ -136,88 +309,409 @@ export class ProgramDetailController {
     container.querySelector('#btn-prog-start-top')?.addEventListener('click', startWorkout);
     container.querySelector('#btn-prog-start-bottom')?.addEventListener('click', startWorkout);
 
-    for (const rowBtn of container.querySelectorAll<HTMLButtonElement>('[data-inspect-idx]')) {
-      rowBtn.addEventListener('click', () => {
-        this.inspectIdx = Number(rowBtn.dataset['inspectIdx']);
-        this.renderInspectModal(container, program, ctx);
+    for (const el of container.querySelectorAll<HTMLButtonElement>('[data-inspect-idx]')) {
+      el.addEventListener('click', () => {
+        this.inspectIdx = Number(el.dataset['inspectIdx']);
+        this.inspectTab = 'demo';
+        this.renderModals(container, program, ctx);
+      });
+    }
+    for (const el of container.querySelectorAll<HTMLButtonElement>('[data-replace-idx]')) {
+      el.addEventListener('click', () => {
+        this.replaceIdx = Number(el.dataset['replaceIdx']);
+        this.renderModals(container, program, ctx);
       });
     }
 
-    if (this.inspectIdx !== null) {
-      this.renderInspectModal(container, program, ctx);
-    }
+    this.renderModals(container, program, ctx);
   }
 
-  private renderInspectModal(
-    container: HTMLElement,
-    program: WorkoutProgram,
-    ctx: AppContext,
-  ): void {
-    const host = container.querySelector<HTMLElement>('#ex-detail-modal-host');
-    if (!host || this.inspectIdx === null) return;
+  private renderEditMode(container: HTMLElement, program: WorkoutProgram, ctx: AppContext): void {
+    const rowsHtml = this.steps
+      .map((ex, i) => {
+        const valLabel = formatStepTarget(ex, this.forceMode);
+        const thumbText = ex.cameraId ? 'AI' : this.effectiveMode(ex) === 'time' ? 'SEC' : 'REP';
+        return `
+          <div class="hw-ex-row">
+            <div class="hw-ex-drag">
+              <button class="hw-ex-move-btn" data-move-up="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Move up">&#9650;</button>
+              <button class="hw-ex-move-btn" data-move-dn="${i}" ${i === this.steps.length - 1 ? 'disabled' : ''} aria-label="Move down">&#9660;</button>
+            </div>
+            <div class="hw-ex-thumb-btn">${thumbText}</div>
+            <div class="hw-ex-main" style="cursor:default">
+              <span class="hw-ex-name">${ex.name}</span>
+              <div class="hw-stepper">
+                <button class="hw-step-btn" data-edit-minus="${i}" aria-label="Decrease">&minus;</button>
+                <span class="hw-step-val tabular" id="edit-val-${i}">${valLabel}</span>
+                <button class="hw-step-btn" data-edit-plus="${i}" aria-label="Increase">+</button>
+              </div>
+            </div>
+            <button class="hw-ex-replace" data-replace-idx="${i}" aria-label="Replace ${ex.name}" title="Replace">${SVG_REPLACE}</button>
+          </div>
+        `;
+      })
+      .join('');
+
+    container.innerHTML = `
+      <div class="stack-sm" style="padding-bottom:84px">
+        <div class="hw-edit-header">
+          <div class="row">
+            <button id="btn-edit-back" class="hw-icon-btn-plain" aria-label="Back">${SVG_BACK}</button>
+            <h2 style="margin:0;font-size:18px;font-weight:800">Edit plan</h2>
+          </div>
+          <div class="row">
+            <button id="btn-edit-reset" class="btn btn-sm btn-pill">Reset</button>
+            <button id="btn-edit-done" class="btn btn-primary btn-sm btn-pill">Done</button>
+          </div>
+        </div>
+
+        <div class="panel" style="padding:4px 16px">
+          <div class="hw-ex-list">${rowsHtml}</div>
+        </div>
+
+        <div id="hw-modal-host"></div>
+      </div>
+    `;
+
+    const exitEdit = () => {
+      this.viewMode = 'list';
+      this.render(container, program, ctx);
+    };
+    container.querySelector('#btn-edit-back')?.addEventListener('click', exitEdit);
+    container.querySelector('#btn-edit-done')?.addEventListener('click', exitEdit);
+    container.querySelector('#btn-edit-reset')?.addEventListener('click', () => {
+      this.resetCustomization(program);
+      this.renderEditMode(container, program, ctx);
+    });
+
+    for (const btn of container.querySelectorAll<HTMLButtonElement>('[data-move-up]')) {
+      btn.addEventListener('click', () => {
+        const i = Number(btn.dataset['moveUp']);
+        if (i <= 0) return;
+        const tmp = this.steps[i - 1]!;
+        this.steps[i - 1] = this.steps[i]!;
+        this.steps[i] = tmp;
+        this.persistCustomization(program);
+        this.renderEditMode(container, program, ctx);
+      });
+    }
+    for (const btn of container.querySelectorAll<HTMLButtonElement>('[data-move-dn]')) {
+      btn.addEventListener('click', () => {
+        const i = Number(btn.dataset['moveDn']);
+        if (i >= this.steps.length - 1) return;
+        const tmp = this.steps[i + 1]!;
+        this.steps[i + 1] = this.steps[i]!;
+        this.steps[i] = tmp;
+        this.persistCustomization(program);
+        this.renderEditMode(container, program, ctx);
+      });
+    }
+    for (const btn of container.querySelectorAll<HTMLButtonElement>('[data-edit-minus]')) {
+      btn.addEventListener('click', () => {
+        const i = Number(btn.dataset['editMinus']);
+        this.adjustStepValue(i, -1, program);
+        const el = container.querySelector(`#edit-val-${i}`);
+        const step = this.steps[i];
+        if (el && step) el.textContent = formatStepTarget(step, this.forceMode);
+      });
+    }
+    for (const btn of container.querySelectorAll<HTMLButtonElement>('[data-edit-plus]')) {
+      btn.addEventListener('click', () => {
+        const i = Number(btn.dataset['editPlus']);
+        this.adjustStepValue(i, 1, program);
+        const el = container.querySelector(`#edit-val-${i}`);
+        const step = this.steps[i];
+        if (el && step) el.textContent = formatStepTarget(step, this.forceMode);
+      });
+    }
+    for (const btn of container.querySelectorAll<HTMLButtonElement>('[data-replace-idx]')) {
+      btn.addEventListener('click', () => {
+        this.replaceIdx = Number(btn.dataset['replaceIdx']);
+        this.renderModals(container, program, ctx);
+      });
+    }
+
+    this.renderModals(container, program, ctx);
+  }
+
+  private renderModals(container: HTMLElement, program: WorkoutProgram, ctx: AppContext): void {
+    const host = container.querySelector<HTMLElement>('#hw-modal-host');
+    if (!host) return;
     if (this.modalRaf !== null) {
       cancelAnimationFrame(this.modalRaf);
       this.modalRaf = null;
     }
 
-    const idx = this.inspectIdx;
-    const step = program.exercises[idx];
-    if (!step) return;
-    const val = this.targetFor(step, idx);
+    if (this.settingsOpen) {
+      this.renderSettingsSheet(host, container, program, ctx);
+      return;
+    }
+    if (this.replaceIdx !== null) {
+      this.renderReplaceSheet(host, container, program, ctx);
+      return;
+    }
+    if (this.inspectIdx !== null) {
+      this.renderHowToModal(host, container, program, ctx);
+      return;
+    }
+    host.innerHTML = '';
+  }
+
+  private renderSettingsSheet(
+    host: HTMLElement,
+    container: HTMLElement,
+    program: WorkoutProgram,
+    ctx: AppContext,
+  ): void {
+    const restOptions = [10, 15, 30, 45, 60];
+    host.innerHTML = `
+      <div class="hw-sheet-backdrop" id="hw-settings-backdrop">
+        <div class="hw-settings-sheet" role="dialog" aria-label="Workout Settings">
+          <div class="row-between">
+            <h2 style="margin:0;font-size:20px;font-weight:800">Workout Settings</h2>
+            <button id="btn-set-close" class="hw-icon-btn-plain" aria-label="Close">${SVG_CLOSE}</button>
+          </div>
+
+          <div class="hw-sheet-row">
+            <span style="font-weight:600">Sound options (Voice guide)</span>
+            <button id="btn-set-voice" class="btn btn-sm btn-pill ${ctx.voiceCoach.isEnabled() ? 'btn-primary' : ''}">
+              ${ctx.voiceCoach.isEnabled() ? 'On' : 'Off'}
+            </button>
+          </div>
+
+          <div class="hw-sheet-row">
+            <span style="font-weight:600">Reps/Time Mode</span>
+            <div class="hw-seg-tabs">
+              <button class="hw-seg-tab ${this.forceMode === 'auto' ? 'is-active' : ''}" data-fmode="auto">Auto</button>
+              <button class="hw-seg-tab ${this.forceMode === 'reps' ? 'is-active' : ''}" data-fmode="reps">Reps</button>
+              <button class="hw-seg-tab ${this.forceMode === 'time' ? 'is-active' : ''}" data-fmode="time">Time</button>
+            </div>
+          </div>
+
+          <div class="hw-sheet-row" style="flex-direction:column;align-items:stretch;gap:10px">
+            <div class="row-between">
+              <span style="font-weight:600">Rest timer</span>
+              <span class="accent-text tabular" style="font-weight:700">${this.restTimerSec} secs</span>
+            </div>
+            <div class="row">
+              ${restOptions
+                .map(
+                  (s) =>
+                    `<button class="btn btn-sm btn-pill ${this.restTimerSec === s ? 'btn-primary' : ''}" data-rest-opt="${s}">${s}s</button>`,
+                )
+                .join('')}
+            </div>
+          </div>
+
+          <button id="btn-set-done" class="hw-pill-cta" style="margin-top:6px">DONE</button>
+        </div>
+      </div>
+    `;
+
+    const close = () => {
+      this.settingsOpen = false;
+      this.persistCustomization(program);
+      this.render(container, program, ctx);
+    };
+    host.querySelector('#btn-set-close')?.addEventListener('click', close);
+    host.querySelector('#btn-set-done')?.addEventListener('click', close);
+    host.querySelector('#hw-settings-backdrop')?.addEventListener('click', (e) => {
+      if (e.target === e.currentTarget) close();
+    });
+
+    host.querySelector('#btn-set-voice')?.addEventListener('click', () => {
+      const next = !ctx.voiceCoach.isEnabled();
+      ctx.voiceCoach.setEnabled(next);
+      if (next) ctx.voiceCoach.unlock();
+      this.renderSettingsSheet(host, container, program, ctx);
+    });
+    for (const btn of host.querySelectorAll<HTMLButtonElement>('[data-fmode]')) {
+      btn.addEventListener('click', () => {
+        this.forceMode = btn.dataset['fmode'] as 'auto' | 'reps' | 'time';
+        this.persistCustomization(program);
+        this.renderSettingsSheet(host, container, program, ctx);
+      });
+    }
+    for (const btn of host.querySelectorAll<HTMLButtonElement>('[data-rest-opt]')) {
+      btn.addEventListener('click', () => {
+        this.restTimerSec = Number(btn.dataset['restOpt']);
+        this.persistCustomization(program);
+        this.renderSettingsSheet(host, container, program, ctx);
+      });
+    }
+  }
+
+  private renderReplaceSheet(
+    host: HTMLElement,
+    container: HTMLElement,
+    program: WorkoutProgram,
+    ctx: AppContext,
+  ): void {
+    const idx = this.replaceIdx;
+    if (idx === null) return;
+    const current = this.steps[idx];
+    if (!current) return;
+    const alternatives = getAllAlternativeSteps(current.name);
 
     host.innerHTML = `
-      <div class="modal-backdrop" id="modal-backdrop">
-        <div class="modal-sheet stack-sm" role="dialog" aria-label="${step.name}">
+      <div class="hw-sheet-backdrop" id="hw-replace-backdrop">
+        <div class="hw-settings-sheet" role="dialog" aria-label="Replace Exercise">
           <div class="row-between">
-            <h2 style="margin:0;text-transform:uppercase">${step.name}</h2>
-            <span class="small muted tabular">${idx + 1}/${program.exercises.length}</span>
+            <h2 style="margin:0;font-size:18px;font-weight:800">Replace "${current.name}"</h2>
+            <button id="btn-rep-close" class="hw-icon-btn-plain" aria-label="Close">${SVG_CLOSE}</button>
           </div>
-
-          ${
-            step.cameraId
-              ? `<div class="demo-canvas-wrap"><canvas id="inspect-demo-canvas" class="demo-canvas" width="480" height="220" style="height:200px"></canvas></div>`
-              : `<div class="panel-alt small muted">Manual / timed movement — follow the form instructions below.</div>`
-          }
-
-          <div class="row-between panel-alt">
-            <strong class="small">${step.mode === 'time' ? 'SECONDS' : 'REPS'}</strong>
-            <div class="row">
-              <button id="btn-rep-minus" class="btn btn-sm">-</button>
-              <strong id="val-rep-num" class="tabular" style="min-width:44px;text-align:center;font-size:18px">${val}</strong>
-              <button id="btn-rep-plus" class="btn btn-sm">+</button>
-            </div>
-          </div>
-
-          <div>
-            <div class="kicker">Instructions</div>
-            <ul class="clean-list">
-              ${step.instructions.map((line) => `<li>${line}</li>`).join('')}
-            </ul>
-          </div>
-
-          <div>
-            <div class="kicker">Focus Area</div>
-            <div class="small">${step.focusAreas.join('  •  ')}</div>
-          </div>
-
-          <div class="row-between" style="margin-top:6px">
-            <div class="row">
-              <button id="btn-mod-prev" class="btn btn-sm" ${idx === 0 ? 'disabled' : ''}>Prev</button>
-              <button id="btn-mod-next" class="btn btn-sm" ${idx >= program.exercises.length - 1 ? 'disabled' : ''}>Next</button>
-            </div>
-            <button id="btn-mod-close" class="btn btn-primary btn-sm" style="min-width:110px">Close</button>
+          <div class="hw-ex-list" style="max-height:55dvh;overflow-y:auto">
+            ${alternatives
+              .map(
+                (alt, ai) => `
+              <button class="hw-ex-row" data-pick-alt="${ai}" style="border-left:none;border-right:none;border-top:none;cursor:pointer">
+                <div class="hw-ex-thumb-btn" style="width:48px;height:44px">${alt.cameraId ? 'AI' : alt.mode === 'time' ? 'SEC' : 'REP'}</div>
+                <div class="hw-ex-main">
+                  <span class="hw-ex-name">${alt.name}</span>
+                  <span class="hw-ex-sub">${alt.focusAreas.join(' • ')}</span>
+                </div>
+                <span class="accent-text small" style="font-weight:700">Use</span>
+              </button>`,
+              )
+              .join('')}
           </div>
         </div>
       </div>
     `;
 
-    if (step.cameraId) {
+    const close = () => {
+      this.replaceIdx = null;
+      this.renderModals(container, program, ctx);
+    };
+    host.querySelector('#btn-rep-close')?.addEventListener('click', close);
+    host.querySelector('#hw-replace-backdrop')?.addEventListener('click', (e) => {
+      if (e.target === e.currentTarget) close();
+    });
+    for (const btn of host.querySelectorAll<HTMLButtonElement>('[data-pick-alt]')) {
+      btn.addEventListener('click', () => {
+        const picked = alternatives[Number(btn.dataset['pickAlt'])];
+        if (picked) {
+          this.steps[idx] = { ...picked, instructions: [...picked.instructions], focusAreas: [...picked.focusAreas] };
+          this.persistCustomization(program);
+        }
+        this.replaceIdx = null;
+        this.render(container, program, ctx);
+      });
+    }
+  }
+
+  private renderHowToModal(
+    host: HTMLElement,
+    container: HTMLElement,
+    program: WorkoutProgram,
+    ctx: AppContext,
+  ): void {
+    const idx = this.inspectIdx;
+    if (idx === null) return;
+    const step = this.steps[idx];
+    if (!step) return;
+    const mode = this.effectiveMode(step);
+    const valLabel = formatStepTarget(step, this.forceMode);
+    const mistakes = buildCommonMistakes(step);
+    const breathing = buildBreathingTips(step);
+
+    host.innerHTML = `
+      <div class="hw-howto-backdrop" id="hw-howto-backdrop">
+        <div class="hw-howto-sheet" role="dialog" aria-label="${step.name}">
+          <div class="hw-howto-header">
+            <h2 class="hw-howto-title">${step.name}</h2>
+            <button id="btn-howto-replace" class="hw-link-btn">${SVG_REPLACE} Replace</button>
+          </div>
+
+          <div class="hw-howto-body">
+            ${
+              this.inspectTab === 'demo'
+                ? `<div class="hw-preview-box">
+                    ${
+                      step.cameraId
+                        ? `<canvas id="inspect-demo-canvas" width="480" height="220" style="width:100%;height:196px;display:block"></canvas>`
+                        : `<div class="small muted" style="padding:24px;text-align:center">${step.instructions[0] ?? 'Follow the step-by-step instructions below.'}</div>`
+                    }
+                  </div>`
+                : `<div class="hw-preview-box" style="padding:16px;align-items:flex-start;flex-direction:column;gap:8px;justify-content:center">
+                    <div class="hw-section-kicker" style="margin:0">Quick Form Check</div>
+                    ${step.instructions.map((line) => `<div class="small" style="color:var(--ink)">&bull; ${line}</div>`).join('')}
+                  </div>`
+            }
+
+            <div class="hw-seg-tabs">
+              <button id="tab-howto-demo" class="hw-seg-tab ${this.inspectTab === 'demo' ? 'is-active' : ''}">Animation</button>
+              <button id="tab-howto-guide" class="hw-seg-tab ${this.inspectTab === 'howto' ? 'is-active' : ''}">How to do</button>
+            </div>
+
+            <div class="row-between" style="padding:4px 0">
+              <span class="hw-section-kicker" style="margin:0">${mode === 'time' ? 'DURATION' : 'REPS'}</span>
+              <div class="hw-stepper">
+                <button id="btn-rep-minus" class="hw-step-btn" aria-label="Decrease">&minus;</button>
+                <span id="val-rep-num" class="hw-step-val tabular">${valLabel}</span>
+                <button id="btn-rep-plus" class="hw-step-btn" aria-label="Increase">+</button>
+              </div>
+            </div>
+
+            <div>
+              <div class="hw-section-kicker">Instructions</div>
+              <div class="stack-sm">
+                ${step.instructions.map((line) => `<p class="small" style="margin:0;color:var(--ink)">${line}</p>`).join('')}
+              </div>
+            </div>
+
+            <div>
+              <div class="hw-section-kicker">Focus Area</div>
+              <div class="hw-focus-pills">
+                ${step.focusAreas.map((f) => `<span class="hw-focus-pill"><span class="hw-focus-dot"></span>${f}</span>`).join('')}
+              </div>
+            </div>
+
+            <div>
+              <div class="hw-section-kicker">Common Mistakes</div>
+              <div class="hw-mistake-list">
+                ${mistakes
+                  .map(
+                    (m, mi) => `
+                  <div class="hw-mistake-row">
+                    <span class="hw-mistake-num">${mi + 1}</span>
+                    <div>
+                      <div class="hw-mistake-title">${m.title}</div>
+                      <div class="hw-mistake-desc">${m.desc}</div>
+                    </div>
+                  </div>`,
+                  )
+                  .join('')}
+              </div>
+            </div>
+
+            <div>
+              <div class="hw-section-kicker">Breathing Tips</div>
+              <ul class="clean-list">
+                ${breathing.map((b) => `<li class="small">${b}</li>`).join('')}
+              </ul>
+            </div>
+          </div>
+
+          <div class="hw-howto-footer">
+            <div class="hw-nav-pair">
+              <button id="btn-mod-prev" class="hw-circle-nav" ${idx === 0 ? 'disabled' : ''} aria-label="Previous">${SVG_PREV}</button>
+              <span class="small muted tabular" style="font-weight:700;min-width:34px;text-align:center">${idx + 1}/${this.steps.length}</span>
+              <button id="btn-mod-next" class="hw-circle-nav" ${idx >= this.steps.length - 1 ? 'disabled' : ''} aria-label="Next">${SVG_NEXT}</button>
+            </div>
+            <button id="btn-mod-close" class="hw-pill-cta" style="height:44px;font-size:14.5px">CLOSE</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    if (this.inspectTab === 'demo' && step.cameraId) {
       const canvas = host.querySelector<HTMLCanvasElement>('#inspect-demo-canvas');
       const ctx2d = canvas?.getContext('2d');
       const startTs = performance.now();
       const camId = step.cameraId;
       const tick = (now: number) => {
-        if (!canvas || !ctx2d || this.inspectIdx !== idx) return;
+        if (!canvas || !ctx2d || this.inspectIdx !== idx || this.inspectTab !== 'demo') return;
         const cycleT = ((now - startTs) % 3000) / 3000;
         renderDemoCanvas(
           ctx2d,
@@ -226,13 +720,13 @@ export class ProgramDetailController {
           camId,
           cycleT,
           {
-            bg: '#f0f2f5',
-            floor: '#adb4be',
-            bone: '#111316',
-            accent: '#1d4ed8',
+            bg: '#f1f4f8',
+            floor: '#b6beca',
+            bone: '#111827',
+            accent: '#0066ff',
             muted: '#8c95a2',
             text: '#374151',
-            guide: '#1d4ed8',
+            guide: '#0066ff',
           },
           false,
         );
@@ -241,33 +735,93 @@ export class ProgramDetailController {
       this.modalRaf = requestAnimationFrame(tick);
     }
 
+    host.querySelector('#tab-howto-demo')?.addEventListener('click', () => {
+      this.inspectTab = 'demo';
+      this.renderHowToModal(host, container, program, ctx);
+    });
+    host.querySelector('#tab-howto-guide')?.addEventListener('click', () => {
+      this.inspectTab = 'howto';
+      this.renderHowToModal(host, container, program, ctx);
+    });
+    host.querySelector('#btn-howto-replace')?.addEventListener('click', () => {
+      this.replaceIdx = idx;
+      this.renderModals(container, program, ctx);
+    });
     host.querySelector('#btn-rep-minus')?.addEventListener('click', () => {
-      const next = Math.max(1, this.targetFor(step, idx) - (step.mode === 'time' ? 5 : 1));
-      this.customTargets.set(idx, next);
+      this.adjustStepValue(idx, -1, program);
       const el = host.querySelector('#val-rep-num');
-      if (el) el.textContent = String(next);
+      if (el) el.textContent = formatStepTarget(step, this.forceMode);
     });
     host.querySelector('#btn-rep-plus')?.addEventListener('click', () => {
-      const next = Math.min(200, this.targetFor(step, idx) + (step.mode === 'time' ? 5 : 1));
-      this.customTargets.set(idx, next);
+      this.adjustStepValue(idx, 1, program);
       const el = host.querySelector('#val-rep-num');
-      if (el) el.textContent = String(next);
+      if (el) el.textContent = formatStepTarget(step, this.forceMode);
     });
     host.querySelector('#btn-mod-prev')?.addEventListener('click', () => {
       this.inspectIdx = Math.max(0, idx - 1);
-      this.renderInspectModal(container, program, ctx);
+      this.renderHowToModal(host, container, program, ctx);
     });
     host.querySelector('#btn-mod-next')?.addEventListener('click', () => {
-      this.inspectIdx = Math.min(program.exercises.length - 1, idx + 1);
-      this.renderInspectModal(container, program, ctx);
+      this.inspectIdx = Math.min(this.steps.length - 1, idx + 1);
+      this.renderHowToModal(host, container, program, ctx);
     });
     const close = () => {
       this.inspectIdx = null;
       this.render(container, program, ctx);
     };
     host.querySelector('#btn-mod-close')?.addEventListener('click', close);
-    host.querySelector('#modal-backdrop')?.addEventListener('click', (e) => {
+    host.querySelector('#hw-howto-backdrop')?.addEventListener('click', (e) => {
       if (e.target === e.currentTarget) close();
+    });
+  }
+
+  private advanceOrRest(container: HTMLElement, program: WorkoutProgram, ctx: AppContext): void {
+    this.completedCount += 1;
+    this.playIdx += 1;
+    if (this.playIdx < this.steps.length && this.restTimerSec > 0) {
+      this.viewMode = 'rest';
+      this.restTimerLeft = this.restTimerSec;
+    } else {
+      this.viewMode = 'playing';
+    }
+    this.render(container, program, ctx);
+  }
+
+  private renderRest(container: HTMLElement, program: WorkoutProgram, ctx: AppContext): void {
+    const nextStep = this.steps[this.playIdx];
+    container.innerHTML = `
+      <div class="panel hw-rest-overlay">
+        <div class="kicker">Rest</div>
+        <div id="rest-countdown" class="hw-rest-timer tabular">${formatDuration(this.restTimerLeft)}</div>
+        ${nextStep ? `<div class="small muted">Next: <strong style="color:var(--ink)">${nextStep.name}</strong> (${formatStepTarget(nextStep, this.forceMode)})</div>` : ''}
+        <div class="row" style="margin-top:8px">
+          <button id="btn-rest-add" class="btn btn-pill">+15s</button>
+          <button id="btn-rest-skip" class="btn btn-primary btn-pill">Skip Rest</button>
+        </div>
+      </div>
+    `;
+
+    this.timerInterval = window.setInterval(() => {
+      this.restTimerLeft -= 1;
+      const el = container.querySelector('#rest-countdown');
+      if (el) el.textContent = formatDuration(Math.max(0, this.restTimerLeft));
+      if (this.restTimerLeft <= 0) {
+        if (this.timerInterval !== null) window.clearInterval(this.timerInterval);
+        this.timerInterval = null;
+        ctx.voiceCoach.announce({ key: `go_${this.playIdx}`, priority: 'setup', text: 'Next exercise.' }, Date.now());
+        this.viewMode = 'playing';
+        this.render(container, program, ctx);
+      }
+    }, 1000);
+
+    container.querySelector('#btn-rest-add')?.addEventListener('click', () => {
+      this.restTimerLeft += 15;
+      const el = container.querySelector('#rest-countdown');
+      if (el) el.textContent = formatDuration(this.restTimerLeft);
+    });
+    container.querySelector('#btn-rest-skip')?.addEventListener('click', () => {
+      this.viewMode = 'playing';
+      this.render(container, program, ctx);
     });
   }
 
@@ -277,24 +831,25 @@ export class ProgramDetailController {
     dayNum: number,
     ctx: AppContext,
   ): void {
-    const step = program.exercises[this.playIdx];
+    const step = this.steps[this.playIdx];
     if (!step) {
       void this.finishWorkout(container, program, dayNum, ctx);
       return;
     }
 
-    const val = this.targetFor(step, this.playIdx);
+    const mode = this.effectiveMode(step);
+    const val = step.targetValue;
     const header = `
       <div class="panel row-between">
         <div>
-          <div class="kicker">${program.title} &nbsp;|&nbsp; Exercise ${this.playIdx + 1} of ${program.exercises.length}</div>
+          <div class="kicker">${program.title} &nbsp;|&nbsp; ${this.playIdx + 1}/${this.steps.length}</div>
           <h2 style="margin:0">${step.name}</h2>
         </div>
-        <button id="btn-quit-player" class="btn btn-sm">Exit</button>
+        <button id="btn-quit-player" class="btn btn-sm btn-pill">Exit</button>
       </div>
     `;
 
-    if (step.cameraId) {
+    if (step.cameraId && mode === 'reps') {
       container.innerHTML = `<div class="stack">${header}<div id="player-cam-host"></div></div>`;
       container.querySelector('#btn-quit-player')?.addEventListener('click', () => {
         this.viewMode = 'list';
@@ -304,16 +859,14 @@ export class ProgramDetailController {
       this.cameraPanel = new CameraCoachPanel({
         container: host,
         exerciseId: step.cameraId,
-        targetRepsLabel: `${val} reps${step.sets && step.sets > 1 ? ` x ${step.sets} sets` : ''}`,
+        targetRepsLabel: `${val} reps${step.sets && step.sets > 1 ? ` × ${step.sets}` : ''}`,
         voiceCoach: ctx.voiceCoach,
         debugDefault: ctx.profile.debugOverlayDefault,
         guideDefault: ctx.profile.targetGuideDefault,
         onCompleteSet: (res) => {
           this.totalCameraValid += res.validReps;
           this.totalCameraRejected += res.rejectedReps;
-          this.completedCount += 1;
-          this.playIdx += 1;
-          this.render(container, program, ctx);
+          this.advanceOrRest(container, program, ctx);
         },
         onCancel: () => {
           this.viewMode = 'list';
@@ -328,15 +881,14 @@ export class ProgramDetailController {
       <div class="stack">
         ${header}
         <div class="panel stack-sm">
-          <div class="kicker">${step.mode === 'time' ? 'Timed Hold / Interval' : 'Manual Strength Exercise'}</div>
-          <div id="player-big-val" class="rep-big-number" style="text-align:center">${step.mode === 'time' ? `${this.timerLeft}s` : `x${val}`}</div>
+          <div id="player-big-val" class="rep-big-number" style="text-align:center">${mode === 'time' ? formatDuration(this.timerLeft) : `x${val}`}</div>
           <ul class="clean-list">
             ${step.instructions.map((l) => `<li>${l}</li>`).join('')}
           </ul>
           <div class="row" style="margin-top:8px">
-            ${step.mode === 'time' ? '<button id="btn-start-timer" class="btn btn-primary" style="flex:1">Start Timer</button>' : ''}
-            <button id="btn-next-ex" class="btn ${step.mode === 'time' ? '' : 'btn-primary'}" style="flex:1">Complete & Next</button>
-            <button id="btn-skip-ex" class="btn">Skip</button>
+            ${mode === 'time' ? '<button id="btn-start-timer" class="hw-pill-cta" style="flex:1;height:46px">Start Timer</button>' : ''}
+            <button id="btn-next-ex" class="${mode === 'time' ? 'btn btn-pill' : 'hw-pill-cta'}" style="flex:1;height:46px">Done &amp; Next</button>
+            <button id="btn-skip-ex" class="btn btn-pill">Skip</button>
           </div>
         </div>
       </div>
@@ -347,34 +899,31 @@ export class ProgramDetailController {
       this.render(container, program, ctx);
     });
     container.querySelector('#btn-next-ex')?.addEventListener('click', () => {
-      this.completedCount += 1;
-      this.playIdx += 1;
-      this.render(container, program, ctx);
+      this.advanceOrRest(container, program, ctx);
     });
     container.querySelector('#btn-skip-ex')?.addEventListener('click', () => {
       this.playIdx += 1;
       this.render(container, program, ctx);
     });
     container.querySelector('#btn-start-timer')?.addEventListener('click', (e) => {
+      ctx.voiceCoach.unlock();
       const btn = e.currentTarget as HTMLButtonElement;
       if (this.timerInterval !== null) {
         window.clearInterval(this.timerInterval);
         this.timerInterval = null;
-        btn.textContent = 'Resume Timer';
+        btn.textContent = 'Resume';
         return;
       }
-      btn.textContent = 'Pause Timer';
+      btn.textContent = 'Pause';
       this.timerInterval = window.setInterval(() => {
         this.timerLeft -= 1;
         const el = container.querySelector('#player-big-val');
-        if (el) el.textContent = `${Math.max(0, this.timerLeft)}s`;
+        if (el) el.textContent = formatDuration(Math.max(0, this.timerLeft));
         if (this.timerLeft <= 0) {
           if (this.timerInterval !== null) window.clearInterval(this.timerInterval);
           this.timerInterval = null;
           ctx.voiceCoach.speakImmediate('Exercise complete.');
-          this.completedCount += 1;
-          this.playIdx += 1;
-          this.render(container, program, ctx);
+          this.advanceOrRest(container, program, ctx);
         }
       }, 1000);
     });
@@ -388,8 +937,8 @@ export class ProgramDetailController {
   ): Promise<void> {
     const durationSec = Math.max(60, Math.round((Date.now() - this.startedAtMs) / 1000));
     const kcal = Math.round(
-      program.exercises.reduce((sum, ex) => sum + ex.kcalEstimate, 0) *
-        Math.max(0.3, this.completedCount / Math.max(1, program.exercises.length)),
+      this.steps.reduce((sum, ex) => sum + ex.kcalEstimate, 0) *
+        Math.max(0.3, this.completedCount / Math.max(1, this.steps.length)),
     );
 
     const historyEntry: WorkoutHistoryEntry = {
@@ -401,14 +950,13 @@ export class ProgramDetailController {
       durationSec,
       kcal,
       completedExercises: this.completedCount,
-      totalExercises: program.exercises.length,
+      totalExercises: this.steps.length,
       cameraValidReps: this.totalCameraValid,
       cameraRejectedReps: this.totalCameraRejected,
       createdAtISO: new Date().toISOString(),
     };
     await ctx.store.saveHistory(historyEntry);
 
-    // Advance challenge day progress
     const nextProfile = structuredClone(ctx.profile);
     if (program.isChallenge) {
       nextProfile.challengeProgress = {
@@ -418,7 +966,6 @@ export class ProgramDetailController {
       await ctx.store.saveProfile(nextProfile);
     }
 
-    // Mark today's adherence log as completed
     const existingLog = ctx.dayLogs[ctx.todayISO];
     const dayLog: DayLog = {
       dateISO: ctx.todayISO,
@@ -448,13 +995,12 @@ export class ProgramDetailController {
     const durationMin = Math.max(1, Math.round((Date.now() - this.startedAtMs) / 60000));
     container.innerHTML = `
       <div class="panel stack-sm">
-        <div class="kicker">Workout Saved & Synced</div>
+        <div class="kicker">Saved</div>
         <h1>${program.title} Complete</h1>
-        <p class="muted">Saved to your History and synced with your cPanel account when signed in.</p>
         <div class="home-metrics">
           <div class="metric-item">
             <span class="metric-label">Completed</span>
-            <span class="metric-value tabular">${this.completedCount}/${program.exercises.length}</span>
+            <span class="metric-value tabular">${this.completedCount}/${this.steps.length}</span>
           </div>
           <div class="metric-item">
             <span class="metric-label">Duration</span>
@@ -465,10 +1011,10 @@ export class ProgramDetailController {
             <span class="metric-value tabular">${this.totalCameraValid} / ${this.totalCameraRejected}</span>
           </div>
         </div>
-        ${program.isChallenge ? `<p class="small muted">Next session unlocked: Day ${dayNum}.</p>` : ''}
+        ${program.isChallenge ? `<p class="small muted">Next: Day ${dayNum}.</p>` : ''}
         <div class="row">
-          <button id="btn-sum-report" class="btn btn-primary" style="flex:1">View Report</button>
-          <button id="btn-sum-home" class="btn">Back to Training</button>
+          <button id="btn-sum-report" class="hw-pill-cta" style="flex:1;height:46px">View Report</button>
+          <button id="btn-sum-home" class="btn btn-pill">Done</button>
         </div>
       </div>
     `;

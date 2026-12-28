@@ -2,21 +2,21 @@
   color-scheme: light;
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 
-  /* Home Workout clean neutral light surfaces */
-  --bg: #f4f6f9;
-  --bg-outer: #e4e8f0;
+  /* Home Workout UIUX exact clean light surfaces */
+  --bg: #f6f7f9;
+  --bg-outer: #e5e8ee;
   --surface: #ffffff;
-  --surface-alt: #eef2f7;
-  --border: #e2e7f0;
-  --border-strong: #c5cedb;
+  --surface-alt: #f1f4f8;
+  --border: #e6eaf0;
+  --border-strong: #c9d2df;
   --ink: #111827;
-  --ink-muted: #5b6574;
+  --ink-muted: #6b7280;
 
-  /* Royal blue primary accent */
-  --accent: #1d63ff;
-  --accent-hover: #1552dc;
+  /* Royal blue primary accent from Home Workout UIUX */
+  --accent: #0066ff;
+  --accent-hover: #0052cc;
   --accent-ink: #ffffff;
-  --accent-soft: #eaf1ff;
+  --accent-soft: #ebf3ff;
 
   /* Functional semantic borders/text for strict fault feedback */
   --fault-ink: #b91c1c;
