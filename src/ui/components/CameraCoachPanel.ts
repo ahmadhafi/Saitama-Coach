@@ -1,7 +1,7 @@
 import { VoiceCoach } from '../../audio/voiceCoach';
 import { getLang, translateBanner } from '../../i18n/translations';
 import { renderPoseOverlay } from '../../cv/debugOverlay';
-import { renderDemoCanvas } from '../../cv/exercises/formDemoAnimator';
+import { renderExerciseVisual } from '../../cv/exercises/movementVisuals';
 import { getCameraExerciseSpec } from '../../cv/exercises';
 import { LocalPoseEngine } from '../../cv/poseEngine';
 import type {
@@ -23,38 +23,13 @@ export interface CameraSetCompletion {
 export interface CameraCoachPanelOptions {
   container: HTMLElement;
   exerciseId: CameraExerciseId;
+  exerciseTitle?: string;
   targetRepsLabel: string;
   voiceCoach: VoiceCoach;
   debugDefault: boolean;
   guideDefault: boolean;
   onCompleteSet(result: CameraSetCompletion): void;
   onCancel?(): void;
-}
-
-function getDemoTheme() {
-  const isDark =
-    document.documentElement.dataset['theme'] === 'dark' ||
-    (!document.documentElement.dataset['theme'] &&
-      window.matchMedia('(prefers-color-scheme: dark)').matches);
-  return isDark
-    ? {
-        bg: '#101214',
-        floor: '#2a2f37',
-        bone: '#f1f3f5',
-        accent: '#3b82f6',
-        muted: '#6b7280',
-        text: '#d1d5db',
-        guide: '#3b82f6',
-      }
-    : {
-        bg: '#f0f2f5',
-        floor: '#adb4be',
-        bone: '#111316',
-        accent: '#1d4ed8',
-        muted: '#8c95a2',
-        text: '#374151',
-        guide: '#1d4ed8',
-      };
 }
 
 /**
@@ -130,13 +105,14 @@ export class CameraCoachPanel {
 
   private renderDemoPhase(): void {
     const s = this.spec;
+    const displayName = this.opts.exerciseTitle ?? s.name;
     this.opts.container.innerHTML = `
       <div class="stack">
         <div class="panel stack-sm">
           <div class="row-between">
             <div>
               <div class="kicker">Step 1 of 2 — Lead by Example (${s.stageLabel})</div>
-              <h2>${s.name} — Target Form Demonstration</h2>
+              <h2>${displayName} — Target Form Demonstration</h2>
             </div>
             <div class="muted small tabular">Target: ${this.opts.targetRepsLabel}</div>
           </div>
@@ -202,7 +178,7 @@ export class CameraCoachPanel {
         ctx.save();
         ctx.scale(dpr, dpr);
         const cycleT = ((now - startTs) % s.demoCycleMs) / s.demoCycleMs;
-        renderDemoCanvas(ctx, targetW / dpr, targetH / dpr, s.id, cycleT, getDemoTheme(), false);
+        renderExerciseVisual(ctx, targetW / dpr, targetH / dpr, displayName, s.id, cycleT, false);
         ctx.restore();
         this.demoRaf = requestAnimationFrame(tick);
       };
@@ -233,9 +209,10 @@ export class CameraCoachPanel {
 
   private renderManualPhase(): void {
     const s = this.spec;
+    const displayName = this.opts.exerciseTitle ?? s.name;
     this.opts.container.innerHTML = `
       <div class="panel stack-sm">
-        <div class="kicker">Manual Fallback — ${s.name}</div>
+        <div class="kicker">Manual Fallback — ${displayName}</div>
         <h2>Log Set Manually</h2>
         <p class="small muted">Use manual logging when room lighting, framing distance, or camera permissions prevent reliable pose tracking.</p>
         <div class="grid-2">
@@ -280,13 +257,14 @@ export class CameraCoachPanel {
 
   private renderActivePhase(): void {
     const s = this.spec;
+    const displayName = this.opts.exerciseTitle ?? s.name;
     const presets = s.getSimulationPresets();
 
     this.opts.container.innerHTML = `
       <div class="stack">
         <div class="stack-sm">
           <div class="row-between">
-            <div class="kicker" style="margin:0">${s.name}</div>
+            <div class="kicker" style="margin:0">${displayName}</div>
             <div id="cam-status-line" class="small muted">${this.cameraStatusText}</div>
           </div>
           <div class="scroll-strip">
@@ -526,6 +504,7 @@ export class CameraCoachPanel {
 
   private startGuidePipLoop(): void {
     const startTs = performance.now();
+    const displayName = this.opts.exerciseTitle ?? this.spec.name;
     const tick = (now: number) => {
       if (this.disposed || this.mode !== 'active') return;
       if (this.guideEnabled) {
@@ -533,23 +512,7 @@ export class CameraCoachPanel {
         const ctx = pip?.getContext('2d');
         if (pip && ctx) {
           const cycleT = ((now - startTs) % this.spec.demoCycleMs) / this.spec.demoCycleMs;
-          renderDemoCanvas(
-            ctx,
-            pip.width,
-            pip.height,
-            this.spec.id,
-            cycleT,
-            {
-              bg: '#101214',
-              floor: '#2a2f37',
-              bone: '#f1f3f5',
-              accent: '#3b82f6',
-              muted: '#6b7280',
-              text: '#d1d5db',
-              guide: '#3b82f6',
-            },
-            true,
-          );
+          renderExerciseVisual(ctx, pip.width, pip.height, displayName, this.spec.id, cycleT, true);
         }
       }
       this.demoRaf = requestAnimationFrame(tick);

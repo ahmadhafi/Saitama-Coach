@@ -2138,3 +2138,106 @@ p {
     min-height: 480px;
   }
 }
+
+/* =====================================================================
+ * 2D Cartoon Thumbnails & Dark-Orange Affected Muscle Anatomy Diagram
+ * ===================================================================== */
+
+.hw-ex-cartoon-thumb {
+  width: 78px;
+  height: 54px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: #ffffff;
+  flex-shrink: 0;
+  display: block;
+}
+
+.hw-anatomy-card {
+  background: #14171c;
+  border: 1px solid rgba(255, 138, 43, 0.24);
+  border-radius: 16px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: #f3f4f6;
+}
+
+.hw-anatomy-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 12px;
+}
+
+.hw-muscle-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px 4px 0;
+}
+
+.hw-muscle-legend-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #cbd5e1;
+}
+
+.hw-m-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hw-m-dot-pri {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #ffb347 0%, #ff6d1f 65%, #c93c00 100%);
+  box-shadow: 0 0 6px rgba(255, 109, 31, 0.85);
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.hw-m-dot-sec {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #f59e0b 0%, #b45309 100%);
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.hw-muscle-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.hw-muscle-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.hw-muscle-chip.is-primary {
+  background: rgba(255, 109, 31, 0.18);
+  border: 1px solid rgba(255, 148, 77, 0.55);
+  color: #ffd8b5;
+}
+
+.hw-muscle-chip.is-secondary {
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.34);
+  color: #e5d5b5;
+}
+

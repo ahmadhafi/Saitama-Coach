@@ -1,4 +1,8 @@
-import { renderDemoCanvas, renderMuscleDiagramCanvas } from '../../cv/exercises/formDemoAnimator';
+import {
+  paintCartoonThumbnails,
+  renderExerciseThumbHtml,
+  renderExerciseVisual,
+} from '../../cv/exercises/movementVisuals';
 import { resolveCameraExerciseId } from '../../cv/exercises/universal';
 import {
   buildStructuredProgramSteps,
@@ -17,6 +21,7 @@ import {
   translateFocusArea,
 } from '../../i18n/translations';
 import { CameraCoachPanel } from '../components/CameraCoachPanel';
+import { renderMuscleAnatomySvg } from '../components/MuscleAnatomySvg';
 import type { AppContext } from '../context';
 
 interface ProgramCustomization {
@@ -224,7 +229,7 @@ export class ProgramDetailController {
               <div class="hw-ex-row">
                 <div class="hw-ex-drag" aria-hidden="true">${SVG_DRAG}</div>
                 <button class="hw-ex-thumb-btn" data-inspect-idx="${i}" aria-label="View ${ex.name}">
-                  <div class="hw-ex-sprite-thumb" style="background-image:url('./sprites/${camId}.jpg')"></div>
+                  ${renderExerciseThumbHtml(ex.name, camId)}
                 </button>
                 <button class="hw-ex-main" data-inspect-idx="${i}">
                   <span class="hw-ex-name">${ex.name}</span>
@@ -278,6 +283,7 @@ export class ProgramDetailController {
         <div id="hw-modal-host"></div>
       </div>
     `;
+    paintCartoonThumbnails(container);
 
     container.querySelector('#btn-prog-back')?.addEventListener('click', () => ctx.navigate('today'));
     container.querySelector('#btn-prog-custom-edit')?.addEventListener('click', () => ctx.openBuilder(program.id));
@@ -331,7 +337,7 @@ export class ProgramDetailController {
               <button class="hw-ex-move-btn" data-move-up="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Up">&#9650;</button>
               <button class="hw-ex-move-btn" data-move-dn="${i}" ${i === this.steps.length - 1 ? 'disabled' : ''} aria-label="Down">&#9660;</button>
             </div>
-            <div class="hw-ex-sprite-thumb" style="background-image:url('./sprites/${camId}.jpg')"></div>
+            ${renderExerciseThumbHtml(ex.name, camId)}
             <div class="hw-ex-main" style="cursor:default">
               <span class="hw-ex-name">${ex.name}</span>
               <div class="hw-stepper">
@@ -366,6 +372,7 @@ export class ProgramDetailController {
         <div id="hw-modal-host"></div>
       </div>
     `;
+    paintCartoonThumbnails(container);
 
     const exitEdit = () => {
       this.viewMode = 'list';
@@ -561,7 +568,7 @@ export class ProgramDetailController {
                 const camId = resolveCameraExerciseId(alt);
                 return `
                   <button class="hw-ex-row" data-pick-alt="${ai}" style="border-left:none;border-right:none;border-top:none;cursor:pointer">
-                    <div class="hw-ex-sprite-thumb" style="background-image:url('./sprites/${camId}.jpg')"></div>
+                    ${renderExerciseThumbHtml(alt.name, camId)}
                     <div class="hw-ex-main">
                       <span class="hw-ex-name">${alt.name}</span>
                       <span class="hw-ex-sub">${alt.focusAreas.map((f) => translateFocusArea(f)).join(' • ')}</span>
@@ -575,6 +582,7 @@ export class ProgramDetailController {
         </div>
       </div>
     `;
+    paintCartoonThumbnails(host);
 
     const close = () => {
       this.replaceIdx = null;
@@ -612,12 +620,14 @@ export class ProgramDetailController {
     if (idx === null) return;
     const step = this.steps[idx];
     if (!step) return;
+    const lang = getLang();
     const mode = this.effectiveMode(step);
     const valLabel = formatStepTarget(step, this.forceMode);
     const instructions = buildLocalizedInstructions(step.name, step.instructions);
     const mistakes = buildLocalizedMistakes(step.name);
     const breathing = buildLocalizedBreathing(mode);
     const camId = resolveCameraExerciseId(step);
+    const anatomyHtml = renderMuscleAnatomySvg(step.name, step.focusAreas);
 
     host.innerHTML = `
       <div class="hw-howto-backdrop" id="hw-howto-backdrop">
@@ -634,9 +644,7 @@ export class ProgramDetailController {
                     <canvas id="inspect-demo-canvas" width="640" height="360" class="hw-preview-canvas"></canvas>
                   </div>`
                 : this.inspectTab === 'muscle'
-                  ? `<div class="hw-preview-box hw-preview-wide">
-                      <canvas id="inspect-muscle-canvas" width="640" height="360" class="hw-preview-canvas"></canvas>
-                    </div>`
+                  ? anatomyHtml
                   : `<div class="hw-preview-box" style="padding:18px;align-items:flex-start;flex-direction:column;gap:8px;justify-content:center">
                       <div class="hw-section-kicker" style="margin:0">${t('instructions')}</div>
                       ${instructions.map((line) => `<div class="small" style="color:var(--ink)">&bull; ${line}</div>`).join('')}
@@ -666,10 +674,11 @@ export class ProgramDetailController {
             </div>
 
             <div>
-              <div class="hw-section-kicker">${t('focus_area')}</div>
-              <div class="hw-focus-pills">
+              <div class="hw-section-kicker">${lang === 'id' ? 'OTOT TERDAMPAK' : 'AFFECTED MUSCLES'}</div>
+              <div class="hw-focus-pills" style="margin-bottom:10px">
                 ${step.focusAreas.map((f) => `<span class="hw-focus-pill"><span class="hw-focus-dot"></span>${translateFocusArea(f)}</span>`).join('')}
               </div>
+              ${this.inspectTab !== 'muscle' ? renderMuscleAnatomySvg(step.name, step.focusAreas) : ''}
             </div>
 
             <div>
@@ -717,32 +726,10 @@ export class ProgramDetailController {
       const tick = (now: number) => {
         if (!canvas || !ctx2d || this.inspectIdx !== idx || this.inspectTab !== 'demo') return;
         const cycleT = ((now - startTs) % 2800) / 2800;
-        renderDemoCanvas(
-          ctx2d,
-          canvas.width,
-          canvas.height,
-          camId,
-          cycleT,
-          {
-            bg: '#eceff3',
-            floor: '#8ad3fa',
-            bone: '#111827',
-            accent: '#0066ff',
-            muted: '#8c95a2',
-            text: '#111827',
-            guide: '#0066ff',
-          },
-          false,
-        );
+        renderExerciseVisual(ctx2d, canvas.width, canvas.height, step.name, camId, cycleT, false);
         this.modalRaf = requestAnimationFrame(tick);
       };
       this.modalRaf = requestAnimationFrame(tick);
-    } else if (this.inspectTab === 'muscle') {
-      const mCanvas = host.querySelector<HTMLCanvasElement>('#inspect-muscle-canvas');
-      const mCtx = mCanvas?.getContext('2d');
-      if (mCanvas && mCtx) {
-        renderMuscleDiagramCanvas(mCtx, mCanvas.width, mCanvas.height, step.focusAreas);
-      }
     }
 
     host.querySelector('#tab-howto-demo')?.addEventListener('click', () => {
@@ -811,7 +798,7 @@ export class ProgramDetailController {
         ${
           nextStep && nextCamId
             ? `<div class="stack-sm" style="align-items:center">
-                <div class="hw-ex-sprite-thumb" style="width:128px;height:86px;background-image:url('./sprites/${nextCamId}.jpg')"></div>
+                ${renderExerciseThumbHtml(nextStep.name, nextCamId, 'width:128px;height:86px')}
                 <div class="small muted">${t('next_up')} <strong style="color:var(--ink)">${nextStep.name}</strong> (${formatStepTarget(nextStep, this.forceMode)})</div>
               </div>`
             : ''
@@ -822,6 +809,7 @@ export class ProgramDetailController {
         </div>
       </div>
     `;
+    paintCartoonThumbnails(container);
 
     this.timerInterval = window.setInterval(() => {
       this.restTimerLeft -= 1;
@@ -882,6 +870,7 @@ export class ProgramDetailController {
     this.cameraPanel = new CameraCoachPanel({
       container: host,
       exerciseId: camId,
+      exerciseTitle: step.name,
       targetRepsLabel:
         mode === 'time'
           ? `${val}s ${lang === 'id' ? 'tahan benar' : 'clean hold'}`

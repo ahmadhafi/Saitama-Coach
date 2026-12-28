@@ -1,3 +1,4 @@
+import { paintCartoonThumbnails, renderExerciseThumbHtml } from '../../cv/exercises/movementVisuals';
 import { resolveCameraExerciseId } from '../../cv/exercises/universal';
 import { buildStructuredProgramSteps } from '../../domain/programStructure';
 import type { CustomProgramData } from '../../domain/types';
@@ -133,7 +134,7 @@ export function renderCustomBuilderView(
                     <button class="hw-ex-move-btn" data-mv-up="${i}" ${i === 0 ? 'disabled' : ''}>&#9650;</button>
                     <button class="hw-ex-move-btn" data-mv-dn="${i}" ${i === selected.length - 1 ? 'disabled' : ''}>&#9660;</button>
                   </div>
-                  <div class="hw-ex-sprite-thumb" style="background-image:url('./sprites/${camId}.jpg')"></div>
+                  ${renderExerciseThumbHtml(ex.name, camId)}
                   <div class="hw-ex-main" style="cursor:default">
                     <span class="hw-ex-name">${ex.name}</span>
                     <div class="hw-stepper">
@@ -154,7 +155,7 @@ export function renderCustomBuilderView(
         const already = selected.some((s) => s.name.toLowerCase() === item.name.toLowerCase());
         return `
           <div class="hw-ex-row">
-            <div class="hw-ex-sprite-thumb" style="background-image:url('./sprites/${camId}.jpg')"></div>
+            ${renderExerciseThumbHtml(item.name, camId)}
             <div class="hw-ex-main" style="cursor:default">
               <span class="hw-ex-name">${item.name}</span>
               <span class="hw-ex-sub">${item.focusAreas.map((f) => translateFocusArea(f)).join(' • ')}</span>
@@ -246,6 +247,7 @@ export function renderCustomBuilderView(
         </div>
       </div>
     `;
+    paintCartoonThumbnails(container);
 
     container.querySelector('#btn-builder-back')?.addEventListener('click', () => ctx.navigate('today'));
     container.querySelector<HTMLInputElement>('#cb-title')?.addEventListener('input', (e) => {

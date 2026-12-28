@@ -1,4 +1,4 @@
-const CACHE_NAME = 'saitama-project-v18';
+const CACHE_NAME = 'saitama-project-v19';
 
 const APP_SHELL = [
   './',
@@ -12,6 +12,7 @@ const APP_SHELL = [
   './images/challenge-lowerbody.jpg',
   './images/focus-arm.jpg',
   './images/hero-saitama.jpg',
+  './sprites/cobra_stretch.jpg',
   './sprites/squat.jpg',
   './sprites/goblet_squat.jpg',
   './sprites/pushup.jpg',

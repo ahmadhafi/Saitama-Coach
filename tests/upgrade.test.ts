@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { CAMERA_EXERCISE_ORDER } from '../src/cv/exercises';
 import { getSpriteUrl } from '../src/cv/exercises/formDemoAnimator';
+import {
+  isSpriteVisual,
+  resolveMovementVisualId,
+} from '../src/cv/exercises/movementVisuals';
 import { buildStructuredProgramSteps } from '../src/domain/programStructure';
 import { customProgramToWorkoutProgram, WORKOUT_PROGRAMS } from '../src/domain/workouts';
 import { setLang, t, translateBanner, translateVoiceCue } from '../src/i18n/translations';
+import {
+  renderMuscleAnatomySvg,
+  resolveAffectedMuscles,
+} from '../src/ui/components/MuscleAnatomySvg';
 
 describe('3D Sprite Assets, Expanded Home Programs & Indonesian Coaching', () => {
   it('resolves a 3D sprite URL for every AI camera exercise family', () => {
@@ -86,4 +94,54 @@ describe('3D Sprite Assets, Expanded Home Programs & Indonesian Coaching', () =>
     expect(translateVoiceCue('Ready. Begin squats.')).toBe('Ready. Begin squats.');
     setLang('id');
   });
+
+  it('maps stretches, cardio, and dumbbell movements to exact matching visuals (never mismatched)', () => {
+    expect(resolveMovementVisualId('Cobra Stretch', 'core_hold')).toBe('cobra_stretch');
+    expect(isSpriteVisual('cobra_stretch')).toBe(true);
+    expect(resolveMovementVisualId("Child's Pose", 'core_hold')).toBe('child_pose');
+    expect(resolveMovementVisualId('Glute Bridge', 'core_hold')).toBe('glute_bridge');
+    expect(resolveMovementVisualId('Mountain Climber', 'core_hold')).toBe('mountain_climber');
+    expect(resolveMovementVisualId('Jumping Jacks', 'squat')).toBe('jumping_jacks');
+    expect(resolveMovementVisualId('Chair Triceps Dips', 'tricep_ext')).toBe('chair_dip');
+    expect(resolveMovementVisualId('Seated Palms-Up Wrist Curl', 'curl')).toBe('wrist_curl');
+    expect(resolveMovementVisualId('Standing Calf Raise', 'squat')).toBe('calf_raise');
+    expect(resolveMovementVisualId('Bulgarian Split Squat', 'reverse_lunge')).toBe('bulgarian_split');
+  });
+
+  it('accurately resolves primary & secondary affected muscles and renders dark-orange anatomy SVG', () => {
+    const cobra = resolveAffectedMuscles('Cobra Stretch', ['Abs']);
+    expect(cobra.primary).toContain('abs');
+    expect(cobra.secondary).toContain('lower_back');
+
+    const curl = resolveAffectedMuscles('Dumbbell Bicep Curl', ['Biceps']);
+    expect(curl.primary).toContain('biceps');
+    expect(curl.secondary).toContain('forearms');
+
+    const pushup = resolveAffectedMuscles('Push-Up', ['Chest', 'Triceps']);
+    expect(pushup.primary).toContain('chest');
+    expect(pushup.secondary).toContain('triceps');
+
+    const rdl = resolveAffectedMuscles('Dumbbell Romanian Deadlift', ['Hamstrings', 'Glutes']);
+    expect(rdl.primary).toContain('hamstrings');
+    expect(rdl.primary).toContain('glutes');
+
+    const calf = resolveAffectedMuscles('Standing Calf Raise', ['Calves']);
+    expect(calf.primary).toContain('calves');
+
+    setLang('id');
+    const svgId = renderMuscleAnatomySvg('Dumbbell Bicep Curl', ['Biceps']);
+    expect(svgId).toContain('<svg');
+    expect(svgId).toContain('#ff6d1f');
+    expect(svgId).toContain('DEPAN');
+    expect(svgId).toContain('BELAKANG');
+    expect(svgId).toContain('Otot Utama');
+
+    setLang('en');
+    const svgEn = renderMuscleAnatomySvg('Dumbbell Bicep Curl', ['Biceps']);
+    expect(svgEn).toContain('FRONT');
+    expect(svgEn).toContain('BACK');
+    expect(svgEn).toContain('Primary');
+    setLang('id');
+  });
 });
+
