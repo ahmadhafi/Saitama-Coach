@@ -209,9 +209,82 @@ export interface DemoCanvasTheme {
   guide: string;
 }
 
+function drawCapsule(
+  ctx: CanvasRenderingContext2D,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  width: number,
+  color: string,
+): void {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(ax, ay);
+  ctx.lineTo(bx, by);
+  ctx.stroke();
+}
+
+function drawDumbbell(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  angleRad: number,
+  scale: number,
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angleRad);
+  const barLen = 14 * scale;
+  const plateW = 4.5 * scale;
+  const plateH = 11 * scale;
+  // Handle bar
+  ctx.fillStyle = '#475569';
+  ctx.fillRect(-barLen / 2, -1.8 * scale, barLen, 3.6 * scale);
+  // Left & right spinlock plates
+  ctx.fillStyle = '#1e293b';
+  ctx.beginPath();
+  ctx.roundRect(-barLen / 2 - plateW * 0.6, -plateH / 2, plateW, plateH, 1.5 * scale);
+  ctx.roundRect(barLen / 2 - plateW * 0.4, -plateH / 2, plateW, plateH, 1.5 * scale);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawSneaker(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  dir: number,
+  scale: number,
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = '#4b5563';
+  ctx.beginPath();
+  ctx.roundRect(dir > 0 ? -4 * scale : -13 * scale, -4 * scale, 17 * scale, 7.5 * scale, 3.5 * scale);
+  ctx.fill();
+  ctx.fillStyle = '#e5e7eb';
+  ctx.fillRect(dir > 0 ? -4 * scale : -13 * scale, 2 * scale, 17 * scale, 1.8 * scale);
+  ctx.restore();
+}
+
+const WEIGHTED_EXERCISES = new Set<CameraExerciseId>([
+  'goblet_squat',
+  'rdl',
+  'overhead_press',
+  'floor_press',
+  'row',
+  'curl',
+  'tricep_ext',
+  'lateral_raise',
+]);
+
 /**
- * Renders the animated textbook form skeleton onto a canvas.
- * Clean clinical diagram aesthetic: zero neon, zero gradients, zero glow.
+ * Renders an illustrated flat-vector athlete (sky-blue tank, dark shorts, rounded skin limbs,
+ * dumbbells, mat line, and subtle AI posture joints) driven live by the exercise biomechanics pose.
  */
 export function renderDemoCanvas(
   ctx: CanvasRenderingContext2D,
@@ -229,37 +302,8 @@ export function renderDemoCanvas(
   ctx.fillStyle = theme.bg;
   ctx.fillRect(0, 0, width, height);
 
-  // Subtle floor baseline
-  const floorY = exerciseId === 'overhead_press' ? height * 0.92 : height * 0.86;
-  ctx.strokeStyle = theme.floor;
-  ctx.lineWidth = compact ? 1 : 1.5;
-  ctx.beginPath();
-  ctx.moveTo(width * 0.08, floorY);
-  ctx.lineTo(width * 0.92, floorY);
-  ctx.stroke();
-
-  // Horizontal target guide line (e.g. knee depth line for squats)
-  if (state.guideLineY !== undefined) {
-    const gy = state.guideLineY * height;
-    ctx.save();
-    ctx.strokeStyle = theme.guide;
-    ctx.lineWidth = 1;
-    ctx.setLineDash([4, 4]);
-    ctx.beginPath();
-    ctx.moveTo(width * 0.14, gy);
-    ctx.lineTo(width * 0.86, gy);
-    ctx.stroke();
-    ctx.restore();
-
-    if (!compact && state.guideLabel) {
-      ctx.fillStyle = theme.muted;
-      ctx.font = '600 10px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-      ctx.fillText(state.guideLabel, width * 0.14, gy - 5);
-    }
-  }
-
-  // Fit square normalized pose cleanly centered inside possibly rectangular canvas
-  const side = Math.min(width, height) * 0.92;
+  const side = Math.min(width, height) * (compact ? 0.96 : 0.92);
+  const scale = side / 180;
   const offsetX = (width - side) * 0.5;
   const offsetY = (height - side) * 0.5;
 
@@ -271,73 +315,273 @@ export function renderDemoCanvas(
     };
   };
 
-  // For reverse lunge render back leg muted first so front leg stands out clearly
-  const isLunge = exerciseId === 'reverse_lunge';
+  // Soft sky-blue workout mat baseline (matching reference screenshot)
+  const floorY = exerciseId === 'overhead_press' ? height * 0.92 : height * 0.86;
+  ctx.strokeStyle = '#8ad3fa';
+  ctx.lineWidth = compact ? 2 : 3.5;
   ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(width * 0.14, floorY);
+  ctx.lineTo(width * 0.86, floorY);
+  ctx.stroke();
 
-  for (const [a, b] of SKELETON_CONNECTIONS) {
-    const pa = px(a);
-    const pb = px(b);
-    const isBackLungeLeg =
-      isLunge && (a === LM.LEFT_HIP || a === LM.LEFT_KNEE || a === LM.LEFT_ANKLE || b === LM.LEFT_KNEE || b === LM.LEFT_ANKLE);
-    ctx.strokeStyle = isBackLungeLeg ? theme.muted : theme.bone;
-    ctx.lineWidth = compact ? (isBackLungeLeg ? 2 : 2.8) : isBackLungeLeg ? 2.5 : 4;
+  // Horizontal target depth guide line
+  if (state.guideLineY !== undefined && !compact) {
+    const gy = offsetY + state.guideLineY * side;
+    ctx.save();
+    ctx.strokeStyle = theme.guide;
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([4, 4]);
     ctx.beginPath();
-    ctx.moveTo(pa.x, pa.y);
-    ctx.lineTo(pb.x, pb.y);
+    ctx.moveTo(width * 0.14, gy);
+    ctx.lineTo(width * 0.86, gy);
     ctx.stroke();
+    ctx.restore();
+
+    if (state.guideLabel) {
+      ctx.fillStyle = theme.muted;
+      ctx.font = '700 9.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.fillText(state.guideLabel, width * 0.14, gy - 5);
+    }
   }
 
-  // Draw head circle centered from nose/ears
+  const SKIN = '#f2c5ae';
+  const SKIN_BACK = '#dfb099';
+  const SHIRT = '#3898ec';
+  const SHIRT_BACK = '#2b7cc4';
+  const SHORTS = '#1f2937';
+  const SHORTS_BACK = '#111827';
+  const HAIR = '#5b6472';
+
+  const rSh = px(LM.RIGHT_SHOULDER);
+  const lSh = px(LM.LEFT_SHOULDER);
+  const rEl = px(LM.RIGHT_ELBOW);
+  const lEl = px(LM.LEFT_ELBOW);
+  const rWr = px(LM.RIGHT_WRIST);
+  const lWr = px(LM.LEFT_WRIST);
+  const rHip = px(LM.RIGHT_HIP);
+  const lHip = px(LM.LEFT_HIP);
+  const rKn = px(LM.RIGHT_KNEE);
+  const lKn = px(LM.LEFT_KNEE);
+  const rAn = px(LM.RIGHT_ANKLE);
+  const lAn = px(LM.LEFT_ANKLE);
   const nose = px(LM.NOSE);
-  const headR = compact ? 5 : 10;
-  ctx.fillStyle = theme.bone;
+
+  const isFront = exerciseId === 'lateral_raise';
+  const limbW = Math.max(4.5, 11.5 * scale);
+  const armW = Math.max(3.6, 8.8 * scale);
+  const torsoW = Math.max(8, 20 * scale);
+  const shoeDir = nose.x >= rHip.x ? 1 : -1;
+
+  // Back arm & back leg (slightly shaded for depth)
+  drawCapsule(ctx, lHip.x, lHip.y, lKn.x, lKn.y, limbW * 0.94, SHORTS_BACK);
+  drawCapsule(ctx, lKn.x, lKn.y, lAn.x, lAn.y, limbW * 0.72, SKIN_BACK);
+  drawSneaker(ctx, lAn.x, lAn.y, shoeDir, scale * 0.94);
+
+  if (isFront) {
+    drawCapsule(ctx, lSh.x, lSh.y, lEl.x, lEl.y, armW, SKIN_BACK);
+    drawCapsule(ctx, lEl.x, lEl.y, lWr.x, lWr.y, armW * 0.85, SKIN_BACK);
+  } else {
+    drawCapsule(ctx, lSh.x, lSh.y, lEl.x, lEl.y, armW * 0.92, SKIN_BACK);
+    drawCapsule(ctx, lEl.x, lEl.y, lWr.x, lWr.y, armW * 0.78, SKIN_BACK);
+  }
+
+  // Sculpted torso (shorts + fitted sky-blue athletic tank top)
+  const midShX = (rSh.x + lSh.x) * 0.5;
+  const midShY = (rSh.y + lSh.y) * 0.5;
+  const midHipX = (rHip.x + lHip.x) * 0.5;
+  const midHipY = (rHip.y + lHip.y) * 0.5;
+
+  drawCapsule(ctx, midShX, midShY, midHipX, midHipY, torsoW, SHIRT);
+  // Subtle shoulder strap/depth shade on back edge
+  drawCapsule(ctx, lSh.x, lSh.y, lHip.x, lHip.y, torsoW * 0.42, SHIRT_BACK);
+  // Dark athletic shorts pelvis band
+  drawCapsule(
+    ctx,
+    midHipX - (isFront ? 6 * scale : 0),
+    midHipY,
+    midHipX + (isFront ? 6 * scale : 0),
+    midHipY + 2 * scale,
+    torsoW * 0.96,
+    SHORTS,
+  );
+
+  // Front leg (thigh shorts + skin calf + sneaker)
+  drawCapsule(ctx, rHip.x, rHip.y, rKn.x, rKn.y, limbW, SHORTS);
+  drawCapsule(ctx, rKn.x, rKn.y, rAn.x, rAn.y, limbW * 0.74, SKIN);
+  drawSneaker(ctx, rAn.x, rAn.y, shoeDir, scale);
+
+  // Head + hair cap
+  const headR = Math.max(4.8, 10.8 * scale);
+  // Neck
+  drawCapsule(ctx, midShX, midShY, nose.x, nose.y + headR * 0.55, armW * 0.92, SKIN);
+  // Face
+  ctx.fillStyle = SKIN;
   ctx.beginPath();
   ctx.arc(nose.x, nose.y, headR, 0, Math.PI * 2);
   ctx.fill();
+  // Hair cap
+  ctx.fillStyle = HAIR;
+  ctx.beginPath();
+  ctx.arc(nose.x - shoeDir * headR * 0.14, nose.y - headR * 0.22, headR * 0.98, Math.PI * 0.92, Math.PI * 2.08);
+  ctx.fill();
 
-  // Draw dumbbell block for weighted exercises
-  if (exerciseId === 'goblet_squat' || exerciseId === 'rdl' || exerciseId === 'overhead_press') {
-    const w = px(LM.RIGHT_WRIST);
-    const bw = compact ? 8 : 16;
-    const bh = compact ? 5 : 9;
-    ctx.fillStyle = theme.accent;
-    ctx.fillRect(w.x - bw / 2, w.y - bh / 2, bw, bh);
+  // Front arm (smooth rounded skin capsule)
+  drawCapsule(ctx, rSh.x, rSh.y, rEl.x, rEl.y, armW, SKIN);
+  drawCapsule(ctx, rEl.x, rEl.y, rWr.x, rWr.y, armW * 0.84, SKIN);
+
+  // Dumbbells in hands for weighted exercises
+  if (WEIGHTED_EXERCISES.has(exerciseId)) {
+    const rAng = Math.atan2(rWr.y - rEl.y, rWr.x - rEl.x);
+    drawDumbbell(ctx, rWr.x, rWr.y, rAng + Math.PI / 2, scale * (compact ? 0.95 : 1.15));
+    if (isFront || exerciseId === 'curl' || exerciseId === 'overhead_press') {
+      const lAng = Math.atan2(lWr.y - lEl.y, lWr.x - lEl.x);
+      drawDumbbell(ctx, lWr.x, lWr.y, lAng + Math.PI / 2, scale * (compact ? 0.95 : 1.15));
+    }
   }
 
-  // Draw key joint nodes
-  const keyJoints = [
-    LM.RIGHT_SHOULDER,
-    LM.RIGHT_ELBOW,
-    LM.RIGHT_WRIST,
-    LM.RIGHT_HIP,
-    LM.RIGHT_KNEE,
-    LM.RIGHT_ANKLE,
-    ...(isLunge ? [LM.LEFT_KNEE, LM.LEFT_ANKLE] : []),
-  ];
-
-  for (const j of keyJoints) {
-    const p = px(j);
-    const isHighlighted = state.highlightJoints.includes(j);
-    ctx.fillStyle = isHighlighted ? theme.accent : theme.bone;
+  // Subtle curved motion direction arrow on full view
+  if (!compact) {
+    const ax = rWr.x + shoeDir * 14 * scale;
+    const ay = rWr.y;
+    const pulse = Math.sin(cycleT * Math.PI * 2) * 10 * scale;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(56, 152, 236, 0.72)';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.arc(p.x, p.y, compact ? (isHighlighted ? 3.5 : 2.2) : isHighlighted ? 5.5 : 3.8, 0, Math.PI * 2);
+    ctx.moveTo(ax, ay + 12 * scale);
+    ctx.quadraticCurveTo(ax + shoeDir * 12 * scale, ay - pulse * 0.3, ax, ay - 14 * scale);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(56, 152, 236, 0.85)';
+    ctx.beginPath();
+    ctx.moveTo(ax, ay - 18 * scale);
+    ctx.lineTo(ax - 4.5 * scale, ay - 10 * scale);
+    ctx.lineTo(ax + 4.5 * scale, ay - 10 * scale);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Subtle AI Posture tracking nodes (keeps the AI Coach identity intact!)
+  const aiJoints = state.highlightJoints.length > 0
+    ? state.highlightJoints
+    : [LM.RIGHT_SHOULDER, LM.RIGHT_ELBOW, LM.RIGHT_HIP, LM.RIGHT_KNEE];
+  for (const j of aiJoints) {
+    const p = px(j);
+    const active = state.highlightJoints.includes(j);
+    ctx.fillStyle = active ? 'rgba(0, 102, 255, 0.92)' : 'rgba(0, 102, 255, 0.45)';
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, compact ? 2 : active ? 4.2 : 2.8, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // Crisp top-left phase text label
-  ctx.fillStyle = theme.accent;
-  ctx.font = compact
-    ? '700 9px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
-    : '700 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText(state.phaseLabel, compact ? 6 : 12, compact ? 13 : 19);
+  // Suppress unused warning for legacy SKELETON_CONNECTIONS import if tree-shaken
+  void SKELETON_CONNECTIONS;
 
   if (!compact) {
+    ctx.fillStyle = theme.accent;
+    ctx.font = '700 10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.fillText(state.phaseLabel, 12, 18);
+
     ctx.fillStyle = theme.text;
-    ctx.font = '500 12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    ctx.fillText(state.cueText, 12, height - 12);
+    ctx.font = '500 11.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.fillText(state.cueText, 12, height - 10);
   }
 
   return state;
 }
+
+/**
+ * Draws a crisp front + back muscle highlight diagram for the How-To "Muscle" tab.
+ */
+export function renderMuscleDiagramCanvas(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  focusAreas: ReadonlyArray<string>,
+): void {
+  ctx.clearRect(0, 0, width, height);
+  ctx.fillStyle = '#f3f6fb';
+  ctx.fillRect(0, 0, width, height);
+
+  const f = focusAreas.join(' ').toLowerCase();
+  const has = (...keys: string[]) => keys.some((k) => f.includes(k));
+  const BLUE = '#0066ff';
+  const BODY = '#cbd5e1';
+
+  const drawFigure = (cx: number, isBack: boolean, label: string) => {
+    const s = Math.min(width / 2.6, height * 0.78) / 140;
+    const top = height * 0.14;
+
+    // Head
+    ctx.fillStyle = BODY;
+    ctx.beginPath();
+    ctx.arc(cx, top + 12 * s, 11 * s, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Torso silhouette
+    ctx.fillStyle = BODY;
+    ctx.beginPath();
+    ctx.roundRect(cx - 22 * s, top + 26 * s, 44 * s, 52 * s, 10 * s);
+    ctx.fill();
+
+    // Arms
+    drawCapsule(ctx, cx - 25 * s, top + 30 * s, cx - 32 * s, top + 58 * s, 10 * s, !isBack && has('bicep', 'arm') ? BLUE : isBack && has('tricep', 'arm') ? BLUE : BODY);
+    drawCapsule(ctx, cx + 25 * s, top + 30 * s, cx + 32 * s, top + 58 * s, 10 * s, !isBack && has('bicep', 'arm') ? BLUE : isBack && has('tricep', 'arm') ? BLUE : BODY);
+    drawCapsule(ctx, cx - 32 * s, top + 58 * s, cx - 35 * s, top + 84 * s, 8 * s, has('forearm', 'grip', 'wrist') ? BLUE : BODY);
+    drawCapsule(ctx, cx + 32 * s, top + 58 * s, cx + 35 * s, top + 84 * s, 8 * s, has('forearm', 'grip', 'wrist') ? BLUE : BODY);
+
+    // Legs
+    drawCapsule(ctx, cx - 12 * s, top + 78 * s, cx - 14 * s, top + 114 * s, 13 * s, !isBack && has('quad', 'leg', 'full') ? BLUE : isBack && has('hamstring', 'leg', 'full') ? BLUE : BODY);
+    drawCapsule(ctx, cx + 12 * s, top + 78 * s, cx + 14 * s, top + 114 * s, 13 * s, !isBack && has('quad', 'leg', 'full') ? BLUE : isBack && has('hamstring', 'leg', 'full') ? BLUE : BODY);
+    drawCapsule(ctx, cx - 14 * s, top + 114 * s, cx - 14 * s, top + 140 * s, 9.5 * s, has('calv', 'calf') ? BLUE : BODY);
+    drawCapsule(ctx, cx + 14 * s, top + 114 * s, cx + 14 * s, top + 140 * s, 9.5 * s, has('calv', 'calf') ? BLUE : BODY);
+
+    // Highlighted muscle zones
+    if (!isBack) {
+      if (has('shoulder', 'delt', 'full')) {
+        ctx.fillStyle = BLUE;
+        ctx.beginPath();
+        ctx.arc(cx - 21 * s, top + 31 * s, 7.5 * s, 0, Math.PI * 2);
+        ctx.arc(cx + 21 * s, top + 31 * s, 7.5 * s, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (has('chest', 'pec', 'full')) {
+        ctx.fillStyle = BLUE;
+        ctx.beginPath();
+        ctx.roundRect(cx - 18 * s, top + 30 * s, 16.5 * s, 14 * s, 4 * s);
+        ctx.roundRect(cx + 1.5 * s, top + 30 * s, 16.5 * s, 14 * s, 4 * s);
+        ctx.fill();
+      }
+      if (has('abs', 'core', 'oblique', 'full')) {
+        ctx.fillStyle = BLUE;
+        ctx.beginPath();
+        ctx.roundRect(cx - 11 * s, top + 47 * s, 22 * s, 26 * s, 5 * s);
+        ctx.fill();
+      }
+    } else {
+      if (has('back', 'lat', 'trap', 'posture', 'delt', 'full')) {
+        ctx.fillStyle = BLUE;
+        ctx.beginPath();
+        ctx.roundRect(cx - 18 * s, top + 30 * s, 36 * s, 30 * s, 6 * s);
+        ctx.fill();
+      }
+      if (has('glute', 'leg', 'full')) {
+        ctx.fillStyle = BLUE;
+        ctx.beginPath();
+        ctx.roundRect(cx - 18 * s, top + 67 * s, 36 * s, 16 * s, 6 * s);
+        ctx.fill();
+      }
+    }
+
+    ctx.fillStyle = '#475569';
+    ctx.font = '700 10px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(label, cx, height - 10);
+  };
+
+  drawFigure(width * 0.3, false, 'FRONT');
+  drawFigure(width * 0.7, true, 'BACK');
+}
+

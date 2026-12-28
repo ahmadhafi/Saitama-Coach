@@ -1,4 +1,4 @@
-const CACHE_NAME = 'saitama-project-v16';
+const CACHE_NAME = 'saitama-project-v17';
 
 const APP_SHELL = [
   './',

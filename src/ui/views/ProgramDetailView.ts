@@ -1,17 +1,23 @@
-import { renderDemoCanvas } from '../../cv/exercises/formDemoAnimator';
+import { renderDemoCanvas, renderMuscleDiagramCanvas } from '../../cv/exercises/formDemoAnimator';
 import { resolveCameraExerciseId } from '../../cv/exercises/universal';
+import {
+  buildStructuredProgramSteps,
+  estimateProgramMins,
+  type ExerciseSection,
+  type StructuredStep,
+} from '../../domain/programStructure';
 import { WORKOUT_PROGRAMS, type WorkoutProgram, type WorkoutStep } from '../../domain/workouts';
 import type { DayLog, WorkoutHistoryEntry } from '../../domain/types';
 import { CameraCoachPanel } from '../components/CameraCoachPanel';
 import type { AppContext } from '../context';
 
 interface ProgramCustomization {
-  steps: WorkoutStep[];
+  steps: StructuredStep[];
   restTimerSec: number;
   forceMode: 'auto' | 'reps' | 'time';
 }
 
-const STORAGE_PREFIX = 'saitama_prog_custom_v1_';
+const STORAGE_PREFIX = 'saitama_prog_custom_v2_';
 
 const SVG_BACK = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>`;
 const SVG_SETTINGS = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="14" y2="12"/><line x1="4" y1="17" x2="11" y2="17"/><circle cx="17.5" cy="15.5" r="2.5"/><path d="M17.5 11.5V13M17.5 18v1.5M13.5 15.5H15M20 15.5h1.5"/></svg>`;
@@ -102,7 +108,7 @@ export class ProgramDetailController {
   private timerInterval: number | null = null;
   private viewMode: 'list' | 'edit' | 'playing' | 'rest' | 'summary' = 'list';
   private inspectIdx: number | null = null;
-  private inspectTab: 'demo' | 'howto' = 'demo';
+  private inspectTab: 'demo' | 'muscle' | 'howto' = 'demo';
   private settingsOpen = false;
   private replaceIdx: number | null = null;
 
@@ -114,7 +120,7 @@ export class ProgramDetailController {
   private completedCount = 0;
 
   private loadedProgramId: string | null = null;
-  private steps: WorkoutStep[] = [];
+  private steps: StructuredStep[] = [];
   private restTimerSec = 15;
   private forceMode: 'auto' | 'reps' | 'time' = 'auto';
 
@@ -162,7 +168,7 @@ export class ProgramDetailController {
     } catch {
       // Fallback to default program steps
     }
-    this.steps = program.exercises.map((s) => ({ ...s, instructions: [...s.instructions], focusAreas: [...s.focusAreas] }));
+    this.steps = buildStructuredProgramSteps(program);
     this.restTimerSec = 15;
     this.forceMode = 'auto';
   }
@@ -181,7 +187,7 @@ export class ProgramDetailController {
   }
 
   private resetCustomization(program: WorkoutProgram): void {
-    this.steps = program.exercises.map((s) => ({ ...s, instructions: [...s.instructions], focusAreas: [...s.focusAreas] }));
+    this.steps = buildStructuredProgramSteps(program);
     this.restTimerSec = 15;
     this.forceMode = 'auto';
     try {
@@ -229,21 +235,34 @@ export class ProgramDetailController {
       return;
     }
 
-    const rowsHtml = this.steps
-      .map((ex, i) => {
-        const valLabel = formatStepTarget(ex, this.forceMode);
-        const thumbText = 'AI';
-        return `
-          <div class="hw-ex-row">
-            <div class="hw-ex-drag" aria-hidden="true">${SVG_DRAG}</div>
-            <button class="hw-ex-thumb-btn" data-inspect-idx="${i}" aria-label="View ${ex.name}">${thumbText}</button>
-            <button class="hw-ex-main" data-inspect-idx="${i}">
-              <span class="hw-ex-name">${ex.name}</span>
-              <span class="hw-ex-sub tabular">${valLabel}</span>
-            </button>
-            <button class="hw-ex-replace" data-replace-idx="${i}" aria-label="Replace ${ex.name}" title="Replace">${SVG_REPLACE}</button>
-          </div>
-        `;
+    const sections: ExerciseSection[] = ['Warm Up', 'Training', 'Cool Down'];
+    const totalMins = estimateProgramMins(this.steps);
+    const rowsHtml = sections
+      .map((sec) => {
+        const items = this.steps
+          .map((ex, i) => ({ ex, i }))
+          .filter((item) => (item.ex.section ?? 'Training') === sec);
+        if (items.length === 0) return '';
+        const list = items
+          .map(({ ex, i }) => {
+            const valLabel = formatStepTarget(ex, this.forceMode);
+            const camId = resolveCameraExerciseId(ex);
+            return `
+              <div class="hw-ex-row">
+                <div class="hw-ex-drag" aria-hidden="true">${SVG_DRAG}</div>
+                <button class="hw-ex-thumb-btn" data-inspect-idx="${i}" aria-label="View ${ex.name}">
+                  <canvas data-thumb-cam="${camId}" width="68" height="54" style="width:68px;height:54px;display:block"></canvas>
+                </button>
+                <button class="hw-ex-main" data-inspect-idx="${i}">
+                  <span class="hw-ex-name">${ex.name}</span>
+                  <span class="hw-ex-sub tabular">${valLabel}</span>
+                </button>
+                <button class="hw-ex-replace" data-replace-idx="${i}" aria-label="Replace ${ex.name}" title="Replace">${SVG_REPLACE}</button>
+              </div>
+            `;
+          })
+          .join('');
+        return `<div class="hw-ex-sec-title">${sec}</div>${list}`;
       })
       .join('');
 
@@ -264,7 +283,7 @@ export class ProgramDetailController {
           </div>
 
           <div class="hw-detail-meta tabular">
-            <span class="hw-meta-item">${SVG_CLOCK} ${program.durationMins} mins</span>
+            <span class="hw-meta-item">${SVG_CLOCK} ${totalMins} mins</span>
             <span class="hw-meta-item">${SVG_LIST} ${this.steps.length} Exercises</span>
           </div>
 
@@ -285,6 +304,31 @@ export class ProgramDetailController {
         <div id="hw-modal-host"></div>
       </div>
     `;
+
+    // Paint crisp illustrated athlete thumbnails for each row
+    for (const cv of container.querySelectorAll<HTMLCanvasElement>('canvas[data-thumb-cam]')) {
+      const ctx2d = cv.getContext('2d');
+      const cam = cv.dataset['thumbCam'];
+      if (ctx2d && cam) {
+        renderDemoCanvas(
+          ctx2d,
+          cv.width,
+          cv.height,
+          cam as ReturnType<typeof resolveCameraExerciseId>,
+          0.42,
+          {
+            bg: '#f5f7fb',
+            floor: '#8ad3fa',
+            bone: '#111827',
+            accent: '#0066ff',
+            muted: '#8c95a2',
+            text: '#374151',
+            guide: '#0066ff',
+          },
+          true,
+        );
+      }
+    }
 
     container.querySelector('#btn-prog-back')?.addEventListener('click', () => ctx.navigate('today'));
     container.querySelector('#btn-open-settings')?.addEventListener('click', () => {
@@ -591,7 +635,12 @@ export class ProgramDetailController {
       btn.addEventListener('click', () => {
         const picked = alternatives[Number(btn.dataset['pickAlt'])];
         if (picked) {
-          this.steps[idx] = { ...picked, instructions: [...picked.instructions], focusAreas: [...picked.focusAreas] };
+          this.steps[idx] = {
+            ...picked,
+            instructions: [...picked.instructions],
+            focusAreas: [...picked.focusAreas],
+            section: current.section ?? 'Training',
+          };
           this.persistCustomization(program);
         }
         this.replaceIdx = null;
@@ -631,14 +680,19 @@ export class ProgramDetailController {
                 ? `<div class="hw-preview-box">
                     <canvas id="inspect-demo-canvas" width="480" height="220" style="width:100%;height:196px;display:block"></canvas>
                   </div>`
-                : `<div class="hw-preview-box" style="padding:16px;align-items:flex-start;flex-direction:column;gap:8px;justify-content:center">
-                    <div class="hw-section-kicker" style="margin:0">Quick Form Check</div>
-                    ${step.instructions.map((line) => `<div class="small" style="color:var(--ink)">&bull; ${line}</div>`).join('')}
-                  </div>`
+                : this.inspectTab === 'muscle'
+                  ? `<div class="hw-preview-box">
+                      <canvas id="inspect-muscle-canvas" width="480" height="220" style="width:100%;height:196px;display:block"></canvas>
+                    </div>`
+                  : `<div class="hw-preview-box" style="padding:16px;align-items:flex-start;flex-direction:column;gap:8px;justify-content:center">
+                      <div class="hw-section-kicker" style="margin:0">Quick Form Check</div>
+                      ${step.instructions.map((line) => `<div class="small" style="color:var(--ink)">&bull; ${line}</div>`).join('')}
+                    </div>`
             }
 
             <div class="hw-seg-tabs">
               <button id="tab-howto-demo" class="hw-seg-tab ${this.inspectTab === 'demo' ? 'is-active' : ''}">Animation</button>
+              <button id="tab-howto-muscle" class="hw-seg-tab ${this.inspectTab === 'muscle' ? 'is-active' : ''}">Muscle</button>
               <button id="tab-howto-guide" class="hw-seg-tab ${this.inspectTab === 'howto' ? 'is-active' : ''}">How to do</button>
             </div>
 
@@ -730,10 +784,20 @@ export class ProgramDetailController {
         this.modalRaf = requestAnimationFrame(tick);
       };
       this.modalRaf = requestAnimationFrame(tick);
+    } else if (this.inspectTab === 'muscle') {
+      const mCanvas = host.querySelector<HTMLCanvasElement>('#inspect-muscle-canvas');
+      const mCtx = mCanvas?.getContext('2d');
+      if (mCanvas && mCtx) {
+        renderMuscleDiagramCanvas(mCtx, mCanvas.width, mCanvas.height, step.focusAreas);
+      }
     }
 
     host.querySelector('#tab-howto-demo')?.addEventListener('click', () => {
       this.inspectTab = 'demo';
+      this.renderHowToModal(host, container, program, ctx);
+    });
+    host.querySelector('#tab-howto-muscle')?.addEventListener('click', () => {
+      this.inspectTab = 'muscle';
       this.renderHowToModal(host, container, program, ctx);
     });
     host.querySelector('#tab-howto-guide')?.addEventListener('click', () => {

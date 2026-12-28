@@ -2043,3 +2043,11 @@ p {
   color: var(--accent);
   line-height: 1;
 }
+
+.hw-ex-sec-title {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--ink);
+  padding: 14px 0 4px;
+  letter-spacing: 0.01em;
+}
