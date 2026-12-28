@@ -112,6 +112,90 @@ export function demoPoseAt(id: CameraExerciseId, cycleT: number): DemoFrameState
         highlightJoints: [LM.RIGHT_ELBOW, LM.RIGHT_WRIST],
       };
     }
+    case 'floor_press': {
+      const pose = buildPushupPose({ progress, depth: 1.0 });
+      return {
+        pose,
+        phaseLabel: progress > 0.85 ? 'TRICEPS TO FLOOR' : 'PRESS TO LOCKOUT',
+        cueText: 'Lower 3s, pause 1s, press straight up',
+        highlightJoints: [LM.RIGHT_SHOULDER, LM.RIGHT_ELBOW, LM.RIGHT_WRIST],
+      };
+    }
+    case 'row': {
+      const pose = buildRdlPose({ progress: 0.7 + progress * 0.25, depth: 0.9, kneeBendDeg: 22 });
+      const pullY = (pose[LM.RIGHT_HIP]?.y ?? 0.52) - progress * 0.08;
+      if (pose[LM.RIGHT_ELBOW]) pose[LM.RIGHT_ELBOW] = { ...pose[LM.RIGHT_ELBOW]!, y: pullY, x: (pose[LM.RIGHT_HIP]?.x ?? 0.48) - 0.04 };
+      if (pose[LM.RIGHT_WRIST]) pose[LM.RIGHT_WRIST] = { ...pose[LM.RIGHT_WRIST]!, y: pullY + 0.09, x: (pose[LM.RIGHT_HIP]?.x ?? 0.48) + 0.04 };
+      return {
+        pose,
+        phaseLabel: progress > 0.85 ? 'SQUEEZE AT HIP' : 'HINGED ROW',
+        cueText: 'Keep spine flat — pull elbow to hip pocket',
+        highlightJoints: [LM.RIGHT_SHOULDER, LM.RIGHT_ELBOW],
+      };
+    }
+    case 'curl': {
+      const pose = buildOhpPose({ progress: 0, heightRatio: 0.5 });
+      const sh = pose[LM.RIGHT_SHOULDER]!;
+      const elbX = sh.x + 0.02;
+      const elbY = sh.y + 0.16;
+      const ang = -Math.PI / 2 + progress * 1.95; // down -> curled up
+      const wristX = elbX + Math.cos(ang + Math.PI / 2) * 0.14;
+      const wristY = elbY - Math.sin(ang + Math.PI / 2) * 0.14;
+      pose[LM.RIGHT_ELBOW] = { ...pose[LM.RIGHT_ELBOW]!, x: elbX, y: elbY };
+      pose[LM.RIGHT_WRIST] = { ...pose[LM.RIGHT_WRIST]!, x: wristX, y: wristY };
+      pose[LM.LEFT_ELBOW] = { ...pose[LM.LEFT_ELBOW]!, x: (pose[LM.LEFT_SHOULDER]?.x ?? sh.x) - 0.02, y: elbY };
+      pose[LM.LEFT_WRIST] = { ...pose[LM.LEFT_WRIST]!, x: (pose[LM.LEFT_SHOULDER]?.x ?? sh.x) - 0.02 - (wristX - elbX), y: wristY };
+      return {
+        pose,
+        phaseLabel: progress > 0.85 ? 'FULL CONTRACTION' : 'PIN ELBOWS',
+        cueText: 'Keep elbows pinned to sides — zero swing',
+        highlightJoints: [LM.RIGHT_ELBOW, LM.RIGHT_WRIST],
+      };
+    }
+    case 'tricep_ext': {
+      const pose = buildOhpPose({ progress: 0.5 + progress * 0.5, heightRatio: 1.0 });
+      return {
+        pose,
+        phaseLabel: progress > 0.85 ? 'FULL LOCKOUT' : 'CONTROLLED BEND',
+        cueText: 'Keep upper arms steady — lock out cleanly',
+        highlightJoints: [LM.RIGHT_ELBOW, LM.RIGHT_WRIST],
+      };
+    }
+    case 'lateral_raise': {
+      const pose = buildOhpPose({ progress: 0, heightRatio: 0.6 });
+      const lift = progress * 1.38; // radians outward from side
+      const rSh = pose[LM.RIGHT_SHOULDER]!;
+      const lSh = pose[LM.LEFT_SHOULDER]!;
+      const armLen = 0.15;
+      pose[LM.RIGHT_ELBOW] = { ...pose[LM.RIGHT_ELBOW]!, x: rSh.x + Math.sin(lift) * armLen, y: rSh.y + Math.cos(lift) * armLen };
+      pose[LM.RIGHT_WRIST] = { ...pose[LM.RIGHT_WRIST]!, x: rSh.x + Math.sin(lift) * (armLen * 1.85), y: rSh.y + Math.cos(lift) * (armLen * 1.85) };
+      pose[LM.LEFT_ELBOW] = { ...pose[LM.LEFT_ELBOW]!, x: lSh.x - Math.sin(lift) * armLen, y: lSh.y + Math.cos(lift) * armLen };
+      pose[LM.LEFT_WRIST] = { ...pose[LM.LEFT_WRIST]!, x: lSh.x - Math.sin(lift) * (armLen * 1.85), y: lSh.y + Math.cos(lift) * (armLen * 1.85) };
+      return {
+        pose,
+        phaseLabel: progress > 0.85 ? 'SHOULDER HEIGHT' : 'CONTROLLED RAISE',
+        cueText: 'Raise smoothly without swinging hips',
+        highlightJoints: [LM.RIGHT_SHOULDER, LM.RIGHT_WRIST, LM.LEFT_WRIST],
+      };
+    }
+    case 'leg_raise': {
+      const pose = buildSitupPose({ progress, topAngleDeg: 74 });
+      return {
+        pose,
+        phaseLabel: progress > 0.85 ? 'FULL DRIVE' : 'CORE CONTROL',
+        cueText: 'Control both lift and lower cleanly',
+        highlightJoints: [LM.RIGHT_HIP, LM.RIGHT_KNEE],
+      };
+    }
+    case 'core_hold': {
+      const pose = buildPushupPose({ progress: 0, depth: 1.0 });
+      return {
+        pose,
+        phaseLabel: 'HOLD STEADY',
+        cueText: 'Rigid straight line — timer counts clean form only',
+        highlightJoints: [LM.RIGHT_SHOULDER, LM.RIGHT_HIP, LM.RIGHT_ANKLE],
+      };
+    }
   }
 }
 

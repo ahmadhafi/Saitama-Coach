@@ -5,6 +5,15 @@ import { PUSHUP_SPEC } from './pushup';
 import { RDL_SPEC } from './rdl';
 import { SITUP_SPEC } from './situp';
 import { GOBLET_SQUAT_SPEC, SQUAT_SPEC } from './squat';
+import {
+  CORE_HOLD_SPEC,
+  CURL_SPEC,
+  FLOOR_PRESS_SPEC,
+  LATERAL_RAISE_SPEC,
+  LEG_RAISE_SPEC,
+  ROW_SPEC,
+  TRICEP_EXT_SPEC,
+} from './universal';
 
 export const CAMERA_EXERCISE_SPECS: Record<CameraExerciseId, CameraExerciseSpec> = {
   squat: SQUAT_SPEC,
@@ -14,6 +23,13 @@ export const CAMERA_EXERCISE_SPECS: Record<CameraExerciseId, CameraExerciseSpec>
   reverse_lunge: LUNGE_SPEC,
   rdl: RDL_SPEC,
   overhead_press: OHP_SPEC,
+  floor_press: FLOOR_PRESS_SPEC,
+  row: ROW_SPEC,
+  curl: CURL_SPEC,
+  tricep_ext: TRICEP_EXT_SPEC,
+  lateral_raise: LATERAL_RAISE_SPEC,
+  leg_raise: LEG_RAISE_SPEC,
+  core_hold: CORE_HOLD_SPEC,
 };
 
 export const CAMERA_EXERCISE_ORDER: ReadonlyArray<CameraExerciseId> = [
@@ -24,6 +40,13 @@ export const CAMERA_EXERCISE_ORDER: ReadonlyArray<CameraExerciseId> = [
   'reverse_lunge',
   'rdl',
   'overhead_press',
+  'floor_press',
+  'row',
+  'curl',
+  'tricep_ext',
+  'lateral_raise',
+  'leg_raise',
+  'core_hold',
 ];
 
 export function getCameraExerciseSpec(id: CameraExerciseId): CameraExerciseSpec {

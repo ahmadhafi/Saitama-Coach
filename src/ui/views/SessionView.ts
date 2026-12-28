@@ -1,3 +1,4 @@
+import type { CameraExerciseId } from '../../cv/types';
 import { EXERCISE_CATALOG } from '../../domain/exercises';
 import { evaluateNextWeight } from '../../domain/progression';
 import type {
@@ -18,7 +19,7 @@ interface SessionTask {
   unit: 'reps' | 'seconds' | 'reps/leg';
   weightKg: number | null;
   cameraSupported: boolean;
-  cameraId?: 'squat' | 'pushup' | 'situp' | 'goblet_squat' | 'reverse_lunge' | 'rdl' | 'overhead_press';
+  cameraId?: CameraExerciseId;
   manualReason?: string;
   isFinisher: boolean;
   isIsometric: boolean;

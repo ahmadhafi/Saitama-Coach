@@ -26,7 +26,14 @@ export type CameraExerciseId =
   | 'goblet_squat'
   | 'reverse_lunge'
   | 'rdl'
-  | 'overhead_press';
+  | 'overhead_press'
+  | 'floor_press'
+  | 'row'
+  | 'curl'
+  | 'tricep_ext'
+  | 'lateral_raise'
+  | 'leg_raise'
+  | 'core_hold';
 
 export interface FormFault {
   code: string;

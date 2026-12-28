@@ -1,4 +1,5 @@
 import { renderDemoCanvas } from '../../cv/exercises/formDemoAnimator';
+import { resolveCameraExerciseId } from '../../cv/exercises/universal';
 import { WORKOUT_PROGRAMS, type WorkoutProgram, type WorkoutStep } from '../../domain/workouts';
 import type { DayLog, WorkoutHistoryEntry } from '../../domain/types';
 import { CameraCoachPanel } from '../components/CameraCoachPanel';
@@ -111,7 +112,6 @@ export class ProgramDetailController {
   private totalCameraValid = 0;
   private totalCameraRejected = 0;
   private completedCount = 0;
-  private timerLeft = 0;
 
   private loadedProgramId: string | null = null;
   private steps: WorkoutStep[] = [];
@@ -232,7 +232,7 @@ export class ProgramDetailController {
     const rowsHtml = this.steps
       .map((ex, i) => {
         const valLabel = formatStepTarget(ex, this.forceMode);
-        const thumbText = ex.cameraId ? 'AI' : this.effectiveMode(ex) === 'time' ? 'SEC' : 'REP';
+        const thumbText = 'AI';
         return `
           <div class="hw-ex-row">
             <div class="hw-ex-drag" aria-hidden="true">${SVG_DRAG}</div>
@@ -330,7 +330,7 @@ export class ProgramDetailController {
     const rowsHtml = this.steps
       .map((ex, i) => {
         const valLabel = formatStepTarget(ex, this.forceMode);
-        const thumbText = ex.cameraId ? 'AI' : this.effectiveMode(ex) === 'time' ? 'SEC' : 'REP';
+        const thumbText = 'AI';
         return `
           <div class="hw-ex-row">
             <div class="hw-ex-drag">
@@ -615,6 +615,8 @@ export class ProgramDetailController {
     const mistakes = buildCommonMistakes(step);
     const breathing = buildBreathingTips(step);
 
+    const camId = resolveCameraExerciseId(step);
+
     host.innerHTML = `
       <div class="hw-howto-backdrop" id="hw-howto-backdrop">
         <div class="hw-howto-sheet" role="dialog" aria-label="${step.name}">
@@ -627,11 +629,7 @@ export class ProgramDetailController {
             ${
               this.inspectTab === 'demo'
                 ? `<div class="hw-preview-box">
-                    ${
-                      step.cameraId
-                        ? `<canvas id="inspect-demo-canvas" width="480" height="220" style="width:100%;height:196px;display:block"></canvas>`
-                        : `<div class="small muted" style="padding:24px;text-align:center">${step.instructions[0] ?? 'Follow the step-by-step instructions below.'}</div>`
-                    }
+                    <canvas id="inspect-demo-canvas" width="480" height="220" style="width:100%;height:196px;display:block"></canvas>
                   </div>`
                 : `<div class="hw-preview-box" style="padding:16px;align-items:flex-start;flex-direction:column;gap:8px;justify-content:center">
                     <div class="hw-section-kicker" style="margin:0">Quick Form Check</div>
@@ -705,11 +703,10 @@ export class ProgramDetailController {
       </div>
     `;
 
-    if (this.inspectTab === 'demo' && step.cameraId) {
+    if (this.inspectTab === 'demo') {
       const canvas = host.querySelector<HTMLCanvasElement>('#inspect-demo-canvas');
       const ctx2d = canvas?.getContext('2d');
       const startTs = performance.now();
-      const camId = step.cameraId;
       const tick = (now: number) => {
         if (!canvas || !ctx2d || this.inspectIdx !== idx || this.inspectTab !== 'demo') return;
         const cycleT = ((now - startTs) % 3000) / 3000;
@@ -849,83 +846,32 @@ export class ProgramDetailController {
       </div>
     `;
 
-    if (step.cameraId && mode === 'reps') {
-      container.innerHTML = `<div class="stack">${header}<div id="player-cam-host"></div></div>`;
-      container.querySelector('#btn-quit-player')?.addEventListener('click', () => {
-        this.viewMode = 'list';
-        this.render(container, program, ctx);
-      });
-      const host = container.querySelector<HTMLElement>('#player-cam-host')!;
-      this.cameraPanel = new CameraCoachPanel({
-        container: host,
-        exerciseId: step.cameraId,
-        targetRepsLabel: `${val} reps${step.sets && step.sets > 1 ? ` × ${step.sets}` : ''}`,
-        voiceCoach: ctx.voiceCoach,
-        debugDefault: ctx.profile.debugOverlayDefault,
-        guideDefault: ctx.profile.targetGuideDefault,
-        onCompleteSet: (res) => {
-          this.totalCameraValid += res.validReps;
-          this.totalCameraRejected += res.rejectedReps;
-          this.advanceOrRest(container, program, ctx);
-        },
-        onCancel: () => {
-          this.viewMode = 'list';
-          this.render(container, program, ctx);
-        },
-      });
-      return;
-    }
-
-    this.timerLeft = val;
-    container.innerHTML = `
-      <div class="stack">
-        ${header}
-        <div class="panel stack-sm">
-          <div id="player-big-val" class="rep-big-number" style="text-align:center">${mode === 'time' ? formatDuration(this.timerLeft) : `x${val}`}</div>
-          <ul class="clean-list">
-            ${step.instructions.map((l) => `<li>${l}</li>`).join('')}
-          </ul>
-          <div class="row" style="margin-top:8px">
-            ${mode === 'time' ? '<button id="btn-start-timer" class="hw-pill-cta" style="flex:1;height:46px">Start Timer</button>' : ''}
-            <button id="btn-next-ex" class="${mode === 'time' ? 'btn btn-pill' : 'hw-pill-cta'}" style="flex:1;height:46px">Done &amp; Next</button>
-            <button id="btn-skip-ex" class="btn btn-pill">Skip</button>
-          </div>
-        </div>
-      </div>
-    `;
-
+    const camId = resolveCameraExerciseId(step);
+    container.innerHTML = `<div class="stack">${header}<div id="player-cam-host"></div></div>`;
     container.querySelector('#btn-quit-player')?.addEventListener('click', () => {
       this.viewMode = 'list';
       this.render(container, program, ctx);
     });
-    container.querySelector('#btn-next-ex')?.addEventListener('click', () => {
-      this.advanceOrRest(container, program, ctx);
-    });
-    container.querySelector('#btn-skip-ex')?.addEventListener('click', () => {
-      this.playIdx += 1;
-      this.render(container, program, ctx);
-    });
-    container.querySelector('#btn-start-timer')?.addEventListener('click', (e) => {
-      ctx.voiceCoach.unlock();
-      const btn = e.currentTarget as HTMLButtonElement;
-      if (this.timerInterval !== null) {
-        window.clearInterval(this.timerInterval);
-        this.timerInterval = null;
-        btn.textContent = 'Resume';
-        return;
-      }
-      btn.textContent = 'Pause';
-      this.timerInterval = window.setInterval(() => {
-        this.timerLeft -= 1;
-        const el = container.querySelector('#player-big-val');
-        if (el) el.textContent = formatDuration(Math.max(0, this.timerLeft));
-        if (this.timerLeft <= 0) {
-          if (this.timerInterval !== null) window.clearInterval(this.timerInterval);
-          this.timerInterval = null;
-          ctx.voiceCoach.speakImmediate('Exercise complete.');
-          this.advanceOrRest(container, program, ctx);
-        }
-      }, 1000);
+    const host = container.querySelector<HTMLElement>('#player-cam-host')!;
+    this.cameraPanel = new CameraCoachPanel({
+      container: host,
+      exerciseId: camId,
+      targetRepsLabel:
+        mode === 'time'
+          ? `${val}s clean hold`
+          : `${val} reps${step.sets && step.sets > 1 ? ` × ${step.sets}` : ''}`,
+      voiceCoach: ctx.voiceCoach,
+      debugDefault: ctx.profile.debugOverlayDefault,
+      guideDefault: ctx.profile.targetGuideDefault,
+      onCompleteSet: (res) => {
+        this.totalCameraValid += res.validReps;
+        this.totalCameraRejected += res.rejectedReps;
+        this.advanceOrRest(container, program, ctx);
+      },
+      onCancel: () => {
+        this.viewMode = 'list';
+        this.render(container, program, ctx);
+      },
     });
   }
 
