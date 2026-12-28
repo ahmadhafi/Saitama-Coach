@@ -5,7 +5,15 @@ import {
 } from '../../domain/workouts';
 import type { AppContext } from '../context';
 
-const FOCUS_TABS: ReadonlyArray<BodyFocusArea> = ['Abs', 'Arm', 'Chest', 'Leg', 'Full Body'];
+const FOCUS_TABS: ReadonlyArray<BodyFocusArea> = [
+  'Abs',
+  'Arm',
+  'Forearm',
+  'Chest',
+  'Leg',
+  'Shoulder & Back',
+  'Full Body',
+];
 const DAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'] as const;
 
 function renderLevelBars(level: 1 | 2 | 3): string {
