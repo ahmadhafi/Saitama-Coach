@@ -11,6 +11,7 @@ import { getLang, t, tFocus, translateFocusArea } from '../../i18n/translations'
 import type { AppContext } from '../context';
 
 const BUILDER_FOCUS_AREAS: ReadonlyArray<BodyFocusArea> = [
+  'Aerobic',
   'Full Body',
   'Abs',
   'Arm',
@@ -236,7 +237,7 @@ export function renderCustomBuilderView(
           <h2 style="margin:0">${t('builder_library')}</h2>
           <input id="cb-lib-search" class="input" type="search" placeholder="${lang === 'id' ? 'Cari gerakan (squat, curl, row, plank...)' : 'Search exercise (squat, curl, row, plank...)'}" value="${libSearch.replace(/"/g, '&quot;')}" />
           <div class="scroll-strip">
-            ${['All', 'Chest', 'Back', 'Shoulders', 'Biceps', 'Triceps', 'Forearms', 'Abs', 'Quads', 'Glutes', 'Cardio']
+            ${['All', 'Aerobic', 'Chest', 'Back', 'Shoulders', 'Biceps', 'Triceps', 'Forearms', 'Abs', 'Quads', 'Glutes', 'Cardio']
               .map(
                 (tag) =>
                   `<button class="pill-tab ${libFilter === tag ? 'is-active' : ''}" data-lib-tag="${tag}">${tag === 'All' ? (lang === 'id' ? 'Semua' : 'All') : translateFocusArea(tag)}</button>`,

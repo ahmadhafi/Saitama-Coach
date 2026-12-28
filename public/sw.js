@@ -1,4 +1,4 @@
-const CACHE_NAME = 'saitama-project-v19';
+const CACHE_NAME = 'saitama-project-v20';
 
 const APP_SHELL = [
   './',
@@ -6,13 +6,24 @@ const APP_SHELL = [
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',
+  './images/aerobic-cardio.jpg',
   './images/challenge-dumbbell.jpg',
   './images/challenge-abs.jpg',
   './images/challenge-fullbody.jpg',
   './images/challenge-lowerbody.jpg',
   './images/focus-arm.jpg',
   './images/hero-saitama.jpg',
+  './sprites/plank_hold.jpg',
   './sprites/cobra_stretch.jpg',
+  './sprites/child_pose.jpg',
+  './sprites/glute_bridge.jpg',
+  './sprites/russian_twist.jpg',
+  './sprites/jumping_jacks.jpg',
+  './sprites/high_knees.jpg',
+  './sprites/mountain_climber.jpg',
+  './sprites/burpee.jpg',
+  './sprites/skater_hop.jpg',
+  './sprites/butt_kicks.jpg',
   './sprites/squat.jpg',
   './sprites/goblet_squat.jpg',
   './sprites/pushup.jpg',

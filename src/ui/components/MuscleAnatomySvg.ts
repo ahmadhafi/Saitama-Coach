@@ -143,11 +143,20 @@ export function resolveAffectedMuscles(
   if (n.includes('sit-up') || n.includes('situp') || n.includes('crunch')) {
     return { primary: ['abs'], secondary: ['obliques'] };
   }
-  if (n.includes('jumping jack') || n.includes('high knee') || n.includes('side hop')) {
+  if (n.includes('burpee')) {
+    return { primary: ['quads', 'chest', 'abs'], secondary: ['glutes', 'front_delts', 'triceps', 'calves'] };
+  }
+  if (n.includes('skater') || n.includes('step-touch') || n.includes('step touch') || n.includes('side hop')) {
+    return { primary: ['glutes', 'quads'], secondary: ['calves', 'hamstrings', 'obliques'] };
+  }
+  if (n.includes('butt kick') || n.includes('heel kick')) {
+    return { primary: ['hamstrings', 'calves'], secondary: ['quads', 'glutes'] };
+  }
+  if (n.includes('jumping jack') || n.includes('step jack') || n.includes('star') || n.includes('high knee') || n.includes('march')) {
     return { primary: ['quads', 'calves'], secondary: ['front_delts', 'abs', 'glutes'] };
   }
   if (n.includes('arm circle') || n.includes('swing') || n.includes('punch')) {
-    return { primary: ['front_delts', 'rear_delts'], secondary: ['chest', 'mid_back'] };
+    return { primary: ['front_delts', 'rear_delts'], secondary: ['chest', 'obliques', 'mid_back'] };
   }
 
   // Fallback from focusAreas tags

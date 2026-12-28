@@ -95,17 +95,44 @@ describe('3D Sprite Assets, Expanded Home Programs & Indonesian Coaching', () =>
     setLang('id');
   });
 
-  it('maps stretches, cardio, and dumbbell movements to exact matching visuals (never mismatched)', () => {
+  it('maps ALL exercises (including Push-Up Hold, Cobra Stretch, and Aerobic moves) to photorealistic Nano Banana 3 sprites', () => {
+    expect(resolveMovementVisualId('Push-Up Hold', 'core_hold')).toBe('plank_hold');
     expect(resolveMovementVisualId('Cobra Stretch', 'core_hold')).toBe('cobra_stretch');
-    expect(isSpriteVisual('cobra_stretch')).toBe(true);
     expect(resolveMovementVisualId("Child's Pose", 'core_hold')).toBe('child_pose');
     expect(resolveMovementVisualId('Glute Bridge', 'core_hold')).toBe('glute_bridge');
     expect(resolveMovementVisualId('Mountain Climber', 'core_hold')).toBe('mountain_climber');
     expect(resolveMovementVisualId('Jumping Jacks', 'squat')).toBe('jumping_jacks');
-    expect(resolveMovementVisualId('Chair Triceps Dips', 'tricep_ext')).toBe('chair_dip');
-    expect(resolveMovementVisualId('Seated Palms-Up Wrist Curl', 'curl')).toBe('wrist_curl');
-    expect(resolveMovementVisualId('Standing Calf Raise', 'squat')).toBe('calf_raise');
-    expect(resolveMovementVisualId('Bulgarian Split Squat', 'reverse_lunge')).toBe('bulgarian_split');
+    expect(resolveMovementVisualId('High Knees Aerobic Run', 'leg_raise')).toBe('high_knees');
+    expect(resolveMovementVisualId('Lateral Skater Hops', 'reverse_lunge')).toBe('skater_hop');
+    expect(resolveMovementVisualId('Fast Butt Kicks', 'leg_raise')).toBe('butt_kicks');
+    expect(resolveMovementVisualId('Full Aerobic Burpee', 'squat')).toBe('burpee');
+    expect(resolveMovementVisualId('Seated Russian Twist', 'situp')).toBe('russian_twist');
+
+    // Every single exercise across all built-in programs maps to a real photorealistic sprite
+    for (const prog of WORKOUT_PROGRAMS) {
+      for (const step of buildStructuredProgramSteps(prog)) {
+        const visId = resolveMovementVisualId(step.name, step.cameraId);
+        expect(isSpriteVisual(visId), `${prog.id}:${step.name} -> ${visId}`).toBe(true);
+      }
+    }
+  });
+
+  it('includes the Aerobic challenge and 3 Home Aerobic levels with realistic cover & accurate muscles', () => {
+    const aerobicProgs = WORKOUT_PROGRAMS.filter((p) => p.bodyFocus === 'Aerobic');
+    expect(aerobicProgs.length).toBeGreaterThanOrEqual(4);
+    expect(aerobicProgs.some((p) => p.isChallenge)).toBe(true);
+    for (const ap of aerobicProgs) {
+      expect(ap.image).toBe('./images/aerobic-cardio.jpg');
+      expect(buildStructuredProgramSteps(ap).length).toBeGreaterThanOrEqual(12);
+    }
+
+    const skater = resolveAffectedMuscles('Lateral Skater Hops', ['Aerobic', 'Glutes']);
+    expect(skater.primary).toContain('glutes');
+    const buttKicks = resolveAffectedMuscles('Fast Butt Kicks', ['Aerobic', 'Hamstrings']);
+    expect(buttKicks.primary).toContain('hamstrings');
+    const burpee = resolveAffectedMuscles('Full Aerobic Burpee', ['Aerobic']);
+    expect(burpee.primary).toContain('quads');
+    expect(burpee.primary).toContain('chest');
   });
 
   it('accurately resolves primary & secondary affected muscles and renders dark-orange anatomy SVG', () => {

@@ -5,6 +5,7 @@ import { EXTRA_HOME_PROGRAMS } from './extraHomePrograms';
 
 export type ChallengeCategory = 'All' | 'Build Muscle' | 'Lose Weight' | 'Full Body';
 export type BodyFocusArea =
+  | 'Aerobic'
   | 'Abs'
   | 'Arm'
   | 'Forearm'
@@ -743,15 +744,17 @@ export const WORKOUT_PROGRAMS: ReadonlyArray<WorkoutProgram> = [
 
 export function customProgramToWorkoutProgram(cp: CustomProgramData): WorkoutProgram {
   const image =
-    cp.bodyFocus === 'Leg' || cp.bodyFocus === 'Glutes'
-      ? './images/challenge-lowerbody.jpg'
-      : cp.bodyFocus === 'Abs' || cp.bodyFocus === 'Fat Burn'
-        ? './images/challenge-abs.jpg'
-        : cp.bodyFocus === 'Arm' || cp.bodyFocus === 'Shoulder'
-          ? './images/focus-arm.jpg'
-          : cp.equipment === 'Dumbbells (<=20 kg)'
-            ? './images/challenge-dumbbell.jpg'
-            : './images/challenge-fullbody.jpg';
+    cp.bodyFocus === 'Aerobic'
+      ? './images/aerobic-cardio.jpg'
+      : cp.bodyFocus === 'Leg' || cp.bodyFocus === 'Glutes'
+        ? './images/challenge-lowerbody.jpg'
+        : cp.bodyFocus === 'Abs' || cp.bodyFocus === 'Fat Burn'
+          ? './images/challenge-abs.jpg'
+          : cp.bodyFocus === 'Arm' || cp.bodyFocus === 'Shoulder'
+            ? './images/focus-arm.jpg'
+            : cp.equipment === 'Dumbbells (<=20 kg)'
+              ? './images/challenge-dumbbell.jpg'
+              : './images/challenge-fullbody.jpg';
   const estMins = Math.max(
     6,
     Math.round(

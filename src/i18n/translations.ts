@@ -85,6 +85,7 @@ const UI_STRINGS: Record<string, { id: string; en: string }> = {
   view_report: { id: 'Lihat Laporan', en: 'View Report' },
 
   // Body Focus Category Labels
+  cat_Aerobic: { id: 'Aerobik', en: 'Aerobic' },
   cat_Abs: { id: 'Perut', en: 'Abs' },
   cat_Arm: { id: 'Lengan', en: 'Arm' },
   cat_Forearm: { id: 'Lengan Bawah', en: 'Forearm' },
@@ -335,6 +336,7 @@ const FOCUS_MAP_ID: Record<string, string> = {
   'Hip Flexors': 'Pinggul Depan',
   'Posterior Chain': 'Rantai Belakang',
   'Full Body': 'Seluruh Tubuh',
+  Aerobic: 'Aerobik',
   Cardio: 'Kardio',
   Power: 'Daya Ledak',
   Endurance: 'Daya Tahan',

@@ -9,6 +9,7 @@ import { getLang, t, tFocus } from '../../i18n/translations';
 import type { AppContext } from '../context';
 
 const FOCUS_TABS: ReadonlyArray<BodyFocusArea> = [
+  'Aerobic',
   'Abs',
   'Arm',
   'Forearm',
