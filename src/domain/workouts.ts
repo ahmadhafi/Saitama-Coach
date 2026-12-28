@@ -1,5 +1,7 @@
 import type { CameraExerciseId } from '../cv/types';
+import type { CustomProgramData, UserProfile } from './types';
 import { BODY_FOCUS_PROGRAMS } from './bodyFocusPrograms';
+import { EXTRA_HOME_PROGRAMS } from './extraHomePrograms';
 
 export type ChallengeCategory = 'All' | 'Build Muscle' | 'Lose Weight' | 'Full Body';
 export type BodyFocusArea =
@@ -8,8 +10,13 @@ export type BodyFocusArea =
   | 'Forearm'
   | 'Chest'
   | 'Leg'
+  | 'Glutes'
+  | 'Back'
+  | 'Shoulder'
   | 'Shoulder & Back'
-  | 'Full Body';
+  | 'Full Body'
+  | 'Fat Burn'
+  | 'Mobility';
 
 export interface WorkoutStep {
   id: string;
@@ -35,6 +42,8 @@ export interface WorkoutProgram {
   level: 1 | 2 | 3; // 1=Beginner, 2=Intermediate, 3=Advanced
   equipment: 'Dumbbells (<=20 kg)' | 'No Equipment' | 'Mixed';
   isChallenge: boolean;
+  isCustom?: boolean;
+  defaultRestSec?: number;
   cardTone: 'cobalt' | 'slate' | 'teal' | 'charcoal';
   exercises: WorkoutStep[];
 }
@@ -729,9 +738,51 @@ export const WORKOUT_PROGRAMS: ReadonlyArray<WorkoutProgram> = [
     ],
   },
   ...BODY_FOCUS_PROGRAMS,
+  ...EXTRA_HOME_PROGRAMS,
 ];
 
-export function getProgramById(id: string): WorkoutProgram | undefined {
+export function customProgramToWorkoutProgram(cp: CustomProgramData): WorkoutProgram {
+  const image =
+    cp.bodyFocus === 'Leg' || cp.bodyFocus === 'Glutes'
+      ? './images/challenge-lowerbody.jpg'
+      : cp.bodyFocus === 'Abs' || cp.bodyFocus === 'Fat Burn'
+        ? './images/challenge-abs.jpg'
+        : cp.bodyFocus === 'Arm' || cp.bodyFocus === 'Shoulder'
+          ? './images/focus-arm.jpg'
+          : cp.equipment === 'Dumbbells (<=20 kg)'
+            ? './images/challenge-dumbbell.jpg'
+            : './images/challenge-fullbody.jpg';
+  const estMins = Math.max(
+    6,
+    Math.round(
+      cp.exercises.reduce(
+        (sum, ex) => sum + (ex.mode === 'time' ? ex.targetValue : ex.targetValue * 3 * (ex.sets ?? 1)) + cp.restTimerSec,
+        0,
+      ) / 60,
+    ),
+  );
+  return {
+    id: cp.id,
+    title: cp.title,
+    subtitle: cp.subtitle,
+    image,
+    daysTotal: 1,
+    durationMins: estMins,
+    category: cp.category,
+    bodyFocus: cp.bodyFocus as BodyFocusArea,
+    level: cp.level,
+    equipment: cp.equipment,
+    isChallenge: false,
+    isCustom: true,
+    defaultRestSec: cp.restTimerSec,
+    cardTone: 'cobalt',
+    exercises: cp.exercises,
+  };
+}
+
+export function getProgramById(id: string, profile?: UserProfile | null): WorkoutProgram | undefined {
+  const custom = profile?.customPrograms?.find((c) => c.id === id);
+  if (custom) return customProgramToWorkoutProgram(custom);
   return WORKOUT_PROGRAMS.find((p) => p.id === id);
 }
 

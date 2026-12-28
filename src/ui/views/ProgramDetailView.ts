@@ -8,6 +8,14 @@ import {
 } from '../../domain/programStructure';
 import { WORKOUT_PROGRAMS, type WorkoutProgram, type WorkoutStep } from '../../domain/workouts';
 import type { DayLog, WorkoutHistoryEntry } from '../../domain/types';
+import {
+  buildLocalizedBreathing,
+  buildLocalizedInstructions,
+  buildLocalizedMistakes,
+  getLang,
+  t,
+  translateFocusArea,
+} from '../../i18n/translations';
 import { CameraCoachPanel } from '../components/CameraCoachPanel';
 import type { AppContext } from '../context';
 
@@ -42,49 +50,10 @@ function formatStepTarget(step: WorkoutStep, forceMode: 'auto' | 'reps' | 'time'
   return `x${step.targetValue}${step.sets && step.sets > 1 ? ` × ${step.sets}` : ''}`;
 }
 
-function buildCommonMistakes(step: WorkoutStep): Array<{ title: string; desc: string }> {
-  const n = step.name.toLowerCase();
-  if (n.includes('squat')) {
-    return [
-      { title: 'Knees caving inward', desc: 'Push knees out in line with your toes throughout the descent and drive.' },
-      { title: 'Lifting heels off floor', desc: 'Keep weight balanced across midfoot with heels planted flat.' },
-      { title: 'Stopping too shallow', desc: 'Lower until your hip crease reaches knee height for full benefit.' },
-    ];
-  }
-  if (n.includes('push') || n.includes('press')) {
-    return [
-      { title: 'Hips sagging or piking', desc: 'Brace your core and glutes to hold one rigid straight line.' },
-      { title: 'Flaring elbows out 90°', desc: 'Keep elbows tucked roughly 45° from your torso to protect shoulders.' },
-      { title: 'Short range of motion', desc: 'Lower with control and press to full lockout on every rep.' },
-    ];
-  }
-  if (n.includes('crunch') || n.includes('sit') || n.includes('abs') || n.includes('plank') || n.includes('twist')) {
-    return [
-      { title: 'Pulling on your neck', desc: 'Rest fingertips lightly behind your ears and lead the curl with your chest.' },
-      { title: 'Using momentum', desc: 'Move smoothly and pause briefly at the top squeeze instead of swinging.' },
-      { title: 'Holding your breath', desc: 'Exhale steadily as you crunch or brace to keep core tension.' },
-    ];
-  }
-  return [
-    { title: 'Rushing the tempo', desc: 'Take 2 seconds on the lowering phase for better muscle control.' },
-    { title: 'Rounding the lower back', desc: 'Keep your chest proud and spine neutral throughout the movement.' },
-    { title: 'Incomplete range', desc: 'Control both the bottom stretch and the full top contraction.' },
-  ];
-}
-
-function buildBreathingTips(step: WorkoutStep): string[] {
-  if (step.mode === 'time') {
-    return [
-      'Take slow, steady breaths through your nose and mouth.',
-      'Never hold your breath during isometric holds.',
-      'Exhale gently as you brace your core tighter.',
-    ];
-  }
-  return [
-    'Inhale on the easier lowering phase.',
-    'Exhale steadily as you push, lift, or crunch upward.',
-    'Pause briefly at lockout to reset posture before the next rep.',
-  ];
+function sectionTitle(sec: ExerciseSection): string {
+  if (sec === 'Warm Up') return t('sec_warm_up');
+  if (sec === 'Cool Down') return t('sec_cool_down');
+  return t('sec_training');
 }
 
 function getAllAlternativeSteps(currentName: string): WorkoutStep[] {
@@ -154,26 +123,29 @@ export class ProgramDetailController {
   private ensureProgramLoaded(program: WorkoutProgram): void {
     if (this.loadedProgramId === program.id && this.steps.length > 0) return;
     this.loadedProgramId = program.id;
-    try {
-      const raw = localStorage.getItem(STORAGE_PREFIX + program.id);
-      if (raw) {
-        const parsed = JSON.parse(raw) as Partial<ProgramCustomization>;
-        if (Array.isArray(parsed.steps) && parsed.steps.length > 0) {
-          this.steps = parsed.steps;
-          this.restTimerSec = typeof parsed.restTimerSec === 'number' ? parsed.restTimerSec : 15;
-          this.forceMode = parsed.forceMode ?? 'auto';
-          return;
+    if (!program.isCustom) {
+      try {
+        const raw = localStorage.getItem(STORAGE_PREFIX + program.id);
+        if (raw) {
+          const parsed = JSON.parse(raw) as Partial<ProgramCustomization>;
+          if (Array.isArray(parsed.steps) && parsed.steps.length > 0) {
+            this.steps = parsed.steps;
+            this.restTimerSec = typeof parsed.restTimerSec === 'number' ? parsed.restTimerSec : 15;
+            this.forceMode = parsed.forceMode ?? 'auto';
+            return;
+          }
         }
+      } catch {
+        // Fallback
       }
-    } catch {
-      // Fallback to default program steps
     }
     this.steps = buildStructuredProgramSteps(program);
-    this.restTimerSec = 15;
+    this.restTimerSec = program.defaultRestSec ?? 15;
     this.forceMode = 'auto';
   }
 
   private persistCustomization(program: WorkoutProgram): void {
+    if (program.isCustom) return;
     try {
       const payload: ProgramCustomization = {
         steps: this.steps,
@@ -182,13 +154,13 @@ export class ProgramDetailController {
       };
       localStorage.setItem(STORAGE_PREFIX + program.id, JSON.stringify(payload));
     } catch {
-      // Ignore storage quota errors
+      // Ignore
     }
   }
 
   private resetCustomization(program: WorkoutProgram): void {
     this.steps = buildStructuredProgramSteps(program);
-    this.restTimerSec = 15;
+    this.restTimerSec = program.defaultRestSec ?? 15;
     this.forceMode = 'auto';
     try {
       localStorage.removeItem(STORAGE_PREFIX + program.id);
@@ -235,6 +207,7 @@ export class ProgramDetailController {
       return;
     }
 
+    const lang = getLang();
     const sections: ExerciseSection[] = ['Warm Up', 'Training', 'Cool Down'];
     const totalMins = estimateProgramMins(this.steps);
     const rowsHtml = sections
@@ -251,18 +224,18 @@ export class ProgramDetailController {
               <div class="hw-ex-row">
                 <div class="hw-ex-drag" aria-hidden="true">${SVG_DRAG}</div>
                 <button class="hw-ex-thumb-btn" data-inspect-idx="${i}" aria-label="View ${ex.name}">
-                  <canvas data-thumb-cam="${camId}" width="68" height="54" style="width:68px;height:54px;display:block"></canvas>
+                  <div class="hw-ex-sprite-thumb" style="background-image:url('./sprites/${camId}.jpg')"></div>
                 </button>
                 <button class="hw-ex-main" data-inspect-idx="${i}">
                   <span class="hw-ex-name">${ex.name}</span>
                   <span class="hw-ex-sub tabular">${valLabel}</span>
                 </button>
-                <button class="hw-ex-replace" data-replace-idx="${i}" aria-label="Replace ${ex.name}" title="Replace">${SVG_REPLACE}</button>
+                <button class="hw-ex-replace" data-replace-idx="${i}" aria-label="${t('replace')}" title="${t('replace')}">${SVG_REPLACE}</button>
               </div>
             `;
           })
           .join('');
-        return `<div class="hw-ex-sec-title">${sec}</div>${list}`;
+        return `<div class="hw-ex-sec-title">${sectionTitle(sec)}</div>${list}`;
       })
       .join('');
 
@@ -273,64 +246,41 @@ export class ProgramDetailController {
           <div class="hw-detail-hero-scrim"></div>
           <div class="hw-detail-hero-top">
             <button id="btn-prog-back" class="hw-icon-btn" aria-label="Back">${SVG_BACK}</button>
+            ${program.isCustom ? `<button id="btn-prog-custom-edit" class="btn btn-sm btn-pill hw-ghost-btn">${lang === 'id' ? 'Edit Program' : 'Edit Custom'}</button>` : ''}
           </div>
         </div>
 
         <div class="hw-detail-sheet">
           <div class="hw-detail-title-row">
-            <h1 class="hw-detail-title">${program.isChallenge ? `DAY ${dayNum}` : program.title}</h1>
-            <button id="btn-open-settings" class="hw-icon-btn-plain" aria-label="Workout Settings" title="Workout Settings">${SVG_SETTINGS}</button>
+            <h1 class="hw-detail-title">${program.isChallenge ? `${lang === 'id' ? 'HARI' : 'DAY'} ${dayNum}` : program.title}</h1>
+            <button id="btn-open-settings" class="hw-icon-btn-plain" aria-label="${t('workout_settings')}" title="${t('workout_settings')}">${SVG_SETTINGS}</button>
           </div>
 
           <div class="hw-detail-meta tabular">
-            <span class="hw-meta-item">${SVG_CLOCK} ${totalMins} mins</span>
-            <span class="hw-meta-item">${SVG_LIST} ${this.steps.length} Exercises</span>
+            <span class="hw-meta-item">${SVG_CLOCK} ${totalMins} ${t('mins')}</span>
+            <span class="hw-meta-item">${SVG_LIST} ${this.steps.length} ${t('exercises')}</span>
           </div>
 
-          <button id="btn-prog-start-top" class="hw-pill-cta">Start</button>
+          <button id="btn-prog-start-top" class="hw-pill-cta">${t('start')}</button>
 
           <div class="hw-ex-header">
-            <h2>Exercises</h2>
-            <button id="btn-open-edit" class="hw-link-btn">Edit &rsaquo;</button>
+            <h2>${t('exercises')}</h2>
+            <button id="btn-open-edit" class="hw-link-btn">${t('edit_link')}</button>
           </div>
 
           <div class="hw-ex-list">${rowsHtml}</div>
         </div>
 
         <div class="hw-sticky-start">
-          <button id="btn-prog-start-bottom" class="hw-pill-cta">Start</button>
+          <button id="btn-prog-start-bottom" class="hw-pill-cta">${t('start')}</button>
         </div>
 
         <div id="hw-modal-host"></div>
       </div>
     `;
 
-    // Paint crisp illustrated athlete thumbnails for each row
-    for (const cv of container.querySelectorAll<HTMLCanvasElement>('canvas[data-thumb-cam]')) {
-      const ctx2d = cv.getContext('2d');
-      const cam = cv.dataset['thumbCam'];
-      if (ctx2d && cam) {
-        renderDemoCanvas(
-          ctx2d,
-          cv.width,
-          cv.height,
-          cam as ReturnType<typeof resolveCameraExerciseId>,
-          0.42,
-          {
-            bg: '#f5f7fb',
-            floor: '#8ad3fa',
-            bone: '#111827',
-            accent: '#0066ff',
-            muted: '#8c95a2',
-            text: '#374151',
-            guide: '#0066ff',
-          },
-          true,
-        );
-      }
-    }
-
     container.querySelector('#btn-prog-back')?.addEventListener('click', () => ctx.navigate('today'));
+    container.querySelector('#btn-prog-custom-edit')?.addEventListener('click', () => ctx.openBuilder(program.id));
     container.querySelector('#btn-open-settings')?.addEventListener('click', () => {
       this.settingsOpen = true;
       this.renderModals(container, program, ctx);
@@ -374,14 +324,14 @@ export class ProgramDetailController {
     const rowsHtml = this.steps
       .map((ex, i) => {
         const valLabel = formatStepTarget(ex, this.forceMode);
-        const thumbText = 'AI';
+        const camId = resolveCameraExerciseId(ex);
         return `
           <div class="hw-ex-row">
             <div class="hw-ex-drag">
-              <button class="hw-ex-move-btn" data-move-up="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Move up">&#9650;</button>
-              <button class="hw-ex-move-btn" data-move-dn="${i}" ${i === this.steps.length - 1 ? 'disabled' : ''} aria-label="Move down">&#9660;</button>
+              <button class="hw-ex-move-btn" data-move-up="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Up">&#9650;</button>
+              <button class="hw-ex-move-btn" data-move-dn="${i}" ${i === this.steps.length - 1 ? 'disabled' : ''} aria-label="Down">&#9660;</button>
             </div>
-            <div class="hw-ex-thumb-btn">${thumbText}</div>
+            <div class="hw-ex-sprite-thumb" style="background-image:url('./sprites/${camId}.jpg')"></div>
             <div class="hw-ex-main" style="cursor:default">
               <span class="hw-ex-name">${ex.name}</span>
               <div class="hw-stepper">
@@ -390,7 +340,7 @@ export class ProgramDetailController {
                 <button class="hw-step-btn" data-edit-plus="${i}" aria-label="Increase">+</button>
               </div>
             </div>
-            <button class="hw-ex-replace" data-replace-idx="${i}" aria-label="Replace ${ex.name}" title="Replace">${SVG_REPLACE}</button>
+            <button class="hw-ex-replace" data-replace-idx="${i}" aria-label="${t('replace')}" title="${t('replace')}">${SVG_REPLACE}</button>
           </div>
         `;
       })
@@ -401,11 +351,11 @@ export class ProgramDetailController {
         <div class="hw-edit-header">
           <div class="row">
             <button id="btn-edit-back" class="hw-icon-btn-plain" aria-label="Back">${SVG_BACK}</button>
-            <h2 style="margin:0;font-size:18px;font-weight:800">Edit plan</h2>
+            <h2 style="margin:0;font-size:18px;font-weight:800">${t('edit_plan')}</h2>
           </div>
           <div class="row">
-            <button id="btn-edit-reset" class="btn btn-sm btn-pill">Reset</button>
-            <button id="btn-edit-done" class="btn btn-primary btn-sm btn-pill">Done</button>
+            <button id="btn-edit-reset" class="btn btn-sm btn-pill">${t('reset')}</button>
+            <button id="btn-edit-done" class="btn btn-primary btn-sm btn-pill">${t('done')}</button>
           </div>
         </div>
 
@@ -508,34 +458,35 @@ export class ProgramDetailController {
     ctx: AppContext,
   ): void {
     const restOptions = [10, 15, 30, 45, 60];
+    const lang = getLang();
     host.innerHTML = `
       <div class="hw-sheet-backdrop" id="hw-settings-backdrop">
-        <div class="hw-settings-sheet" role="dialog" aria-label="Workout Settings">
+        <div class="hw-settings-sheet" role="dialog" aria-label="${t('workout_settings')}">
           <div class="row-between">
-            <h2 style="margin:0;font-size:20px;font-weight:800">Workout Settings</h2>
+            <h2 style="margin:0;font-size:20px;font-weight:800">${t('workout_settings')}</h2>
             <button id="btn-set-close" class="hw-icon-btn-plain" aria-label="Close">${SVG_CLOSE}</button>
           </div>
 
           <div class="hw-sheet-row">
-            <span style="font-weight:600">Sound options (Voice guide)</span>
+            <span style="font-weight:600">${t('sound_options')}</span>
             <button id="btn-set-voice" class="btn btn-sm btn-pill ${ctx.voiceCoach.isEnabled() ? 'btn-primary' : ''}">
-              ${ctx.voiceCoach.isEnabled() ? 'On' : 'Off'}
+              ${ctx.voiceCoach.isEnabled() ? (lang === 'id' ? 'Aktif' : 'On') : (lang === 'id' ? 'Mati' : 'Off')}
             </button>
           </div>
 
           <div class="hw-sheet-row">
-            <span style="font-weight:600">Reps/Time Mode</span>
+            <span style="font-weight:600">${t('reps_time_mode')}</span>
             <div class="hw-seg-tabs">
               <button class="hw-seg-tab ${this.forceMode === 'auto' ? 'is-active' : ''}" data-fmode="auto">Auto</button>
-              <button class="hw-seg-tab ${this.forceMode === 'reps' ? 'is-active' : ''}" data-fmode="reps">Reps</button>
-              <button class="hw-seg-tab ${this.forceMode === 'time' ? 'is-active' : ''}" data-fmode="time">Time</button>
+              <button class="hw-seg-tab ${this.forceMode === 'reps' ? 'is-active' : ''}" data-fmode="reps">${lang === 'id' ? 'Rep' : 'Reps'}</button>
+              <button class="hw-seg-tab ${this.forceMode === 'time' ? 'is-active' : ''}" data-fmode="time">${lang === 'id' ? 'Waktu' : 'Time'}</button>
             </div>
           </div>
 
           <div class="hw-sheet-row" style="flex-direction:column;align-items:stretch;gap:10px">
             <div class="row-between">
-              <span style="font-weight:600">Rest timer</span>
-              <span class="accent-text tabular" style="font-weight:700">${this.restTimerSec} secs</span>
+              <span style="font-weight:600">${t('rest_timer')}</span>
+              <span class="accent-text tabular" style="font-weight:700">${this.restTimerSec} ${lang === 'id' ? 'detik' : 'secs'}</span>
             </div>
             <div class="row">
               ${restOptions
@@ -547,7 +498,7 @@ export class ProgramDetailController {
             </div>
           </div>
 
-          <button id="btn-set-done" class="hw-pill-cta" style="margin-top:6px">DONE</button>
+          <button id="btn-set-done" class="hw-pill-cta" style="margin-top:6px">${t('done').toUpperCase()}</button>
         </div>
       </div>
     `;
@@ -599,24 +550,26 @@ export class ProgramDetailController {
 
     host.innerHTML = `
       <div class="hw-sheet-backdrop" id="hw-replace-backdrop">
-        <div class="hw-settings-sheet" role="dialog" aria-label="Replace Exercise">
+        <div class="hw-settings-sheet" role="dialog" aria-label="${t('replace')}">
           <div class="row-between">
-            <h2 style="margin:0;font-size:18px;font-weight:800">Replace "${current.name}"</h2>
+            <h2 style="margin:0;font-size:18px;font-weight:800">${t('replace')} "${current.name}"</h2>
             <button id="btn-rep-close" class="hw-icon-btn-plain" aria-label="Close">${SVG_CLOSE}</button>
           </div>
-          <div class="hw-ex-list" style="max-height:55dvh;overflow-y:auto">
+          <div class="hw-ex-list" style="max-height:58dvh;overflow-y:auto">
             ${alternatives
-              .map(
-                (alt, ai) => `
-              <button class="hw-ex-row" data-pick-alt="${ai}" style="border-left:none;border-right:none;border-top:none;cursor:pointer">
-                <div class="hw-ex-thumb-btn" style="width:48px;height:44px">${alt.cameraId ? 'AI' : alt.mode === 'time' ? 'SEC' : 'REP'}</div>
-                <div class="hw-ex-main">
-                  <span class="hw-ex-name">${alt.name}</span>
-                  <span class="hw-ex-sub">${alt.focusAreas.join(' • ')}</span>
-                </div>
-                <span class="accent-text small" style="font-weight:700">Use</span>
-              </button>`,
-              )
+              .map((alt, ai) => {
+                const camId = resolveCameraExerciseId(alt);
+                return `
+                  <button class="hw-ex-row" data-pick-alt="${ai}" style="border-left:none;border-right:none;border-top:none;cursor:pointer">
+                    <div class="hw-ex-sprite-thumb" style="background-image:url('./sprites/${camId}.jpg')"></div>
+                    <div class="hw-ex-main">
+                      <span class="hw-ex-name">${alt.name}</span>
+                      <span class="hw-ex-sub">${alt.focusAreas.map((f) => translateFocusArea(f)).join(' • ')}</span>
+                    </div>
+                    <span class="accent-text small" style="font-weight:700">${t('use_ex')}</span>
+                  </button>
+                `;
+              })
               .join('')}
           </div>
         </div>
@@ -661,9 +614,9 @@ export class ProgramDetailController {
     if (!step) return;
     const mode = this.effectiveMode(step);
     const valLabel = formatStepTarget(step, this.forceMode);
-    const mistakes = buildCommonMistakes(step);
-    const breathing = buildBreathingTips(step);
-
+    const instructions = buildLocalizedInstructions(step.name, step.instructions);
+    const mistakes = buildLocalizedMistakes(step.name);
+    const breathing = buildLocalizedBreathing(mode);
     const camId = resolveCameraExerciseId(step);
 
     host.innerHTML = `
@@ -671,33 +624,33 @@ export class ProgramDetailController {
         <div class="hw-howto-sheet" role="dialog" aria-label="${step.name}">
           <div class="hw-howto-header">
             <h2 class="hw-howto-title">${step.name}</h2>
-            <button id="btn-howto-replace" class="hw-link-btn">${SVG_REPLACE} Replace</button>
+            <button id="btn-howto-replace" class="hw-link-btn">${SVG_REPLACE} ${t('replace')}</button>
           </div>
 
           <div class="hw-howto-body">
             ${
               this.inspectTab === 'demo'
-                ? `<div class="hw-preview-box">
-                    <canvas id="inspect-demo-canvas" width="480" height="220" style="width:100%;height:196px;display:block"></canvas>
+                ? `<div class="hw-preview-box hw-preview-wide">
+                    <canvas id="inspect-demo-canvas" width="640" height="360" class="hw-preview-canvas"></canvas>
                   </div>`
                 : this.inspectTab === 'muscle'
-                  ? `<div class="hw-preview-box">
-                      <canvas id="inspect-muscle-canvas" width="480" height="220" style="width:100%;height:196px;display:block"></canvas>
+                  ? `<div class="hw-preview-box hw-preview-wide">
+                      <canvas id="inspect-muscle-canvas" width="640" height="360" class="hw-preview-canvas"></canvas>
                     </div>`
-                  : `<div class="hw-preview-box" style="padding:16px;align-items:flex-start;flex-direction:column;gap:8px;justify-content:center">
-                      <div class="hw-section-kicker" style="margin:0">Quick Form Check</div>
-                      ${step.instructions.map((line) => `<div class="small" style="color:var(--ink)">&bull; ${line}</div>`).join('')}
+                  : `<div class="hw-preview-box" style="padding:18px;align-items:flex-start;flex-direction:column;gap:8px;justify-content:center">
+                      <div class="hw-section-kicker" style="margin:0">${t('instructions')}</div>
+                      ${instructions.map((line) => `<div class="small" style="color:var(--ink)">&bull; ${line}</div>`).join('')}
                     </div>`
             }
 
             <div class="hw-seg-tabs">
-              <button id="tab-howto-demo" class="hw-seg-tab ${this.inspectTab === 'demo' ? 'is-active' : ''}">Animation</button>
-              <button id="tab-howto-muscle" class="hw-seg-tab ${this.inspectTab === 'muscle' ? 'is-active' : ''}">Muscle</button>
-              <button id="tab-howto-guide" class="hw-seg-tab ${this.inspectTab === 'howto' ? 'is-active' : ''}">How to do</button>
+              <button id="tab-howto-demo" class="hw-seg-tab ${this.inspectTab === 'demo' ? 'is-active' : ''}">${t('tab_animation')}</button>
+              <button id="tab-howto-muscle" class="hw-seg-tab ${this.inspectTab === 'muscle' ? 'is-active' : ''}">${t('tab_muscle')}</button>
+              <button id="tab-howto-guide" class="hw-seg-tab ${this.inspectTab === 'howto' ? 'is-active' : ''}">${t('tab_howto')}</button>
             </div>
 
             <div class="row-between" style="padding:4px 0">
-              <span class="hw-section-kicker" style="margin:0">${mode === 'time' ? 'DURATION' : 'REPS'}</span>
+              <span class="hw-section-kicker" style="margin:0">${mode === 'time' ? t('duration_lbl') : t('reps_lbl')}</span>
               <div class="hw-stepper">
                 <button id="btn-rep-minus" class="hw-step-btn" aria-label="Decrease">&minus;</button>
                 <span id="val-rep-num" class="hw-step-val tabular">${valLabel}</span>
@@ -706,21 +659,21 @@ export class ProgramDetailController {
             </div>
 
             <div>
-              <div class="hw-section-kicker">Instructions</div>
+              <div class="hw-section-kicker">${t('instructions')}</div>
               <div class="stack-sm">
-                ${step.instructions.map((line) => `<p class="small" style="margin:0;color:var(--ink)">${line}</p>`).join('')}
+                ${instructions.map((line) => `<p class="small" style="margin:0;color:var(--ink)">${line}</p>`).join('')}
               </div>
             </div>
 
             <div>
-              <div class="hw-section-kicker">Focus Area</div>
+              <div class="hw-section-kicker">${t('focus_area')}</div>
               <div class="hw-focus-pills">
-                ${step.focusAreas.map((f) => `<span class="hw-focus-pill"><span class="hw-focus-dot"></span>${f}</span>`).join('')}
+                ${step.focusAreas.map((f) => `<span class="hw-focus-pill"><span class="hw-focus-dot"></span>${translateFocusArea(f)}</span>`).join('')}
               </div>
             </div>
 
             <div>
-              <div class="hw-section-kicker">Common Mistakes</div>
+              <div class="hw-section-kicker">${t('common_mistakes')}</div>
               <div class="hw-mistake-list">
                 ${mistakes
                   .map(
@@ -738,7 +691,7 @@ export class ProgramDetailController {
             </div>
 
             <div>
-              <div class="hw-section-kicker">Breathing Tips</div>
+              <div class="hw-section-kicker">${t('breathing_tips')}</div>
               <ul class="clean-list">
                 ${breathing.map((b) => `<li class="small">${b}</li>`).join('')}
               </ul>
@@ -751,7 +704,7 @@ export class ProgramDetailController {
               <span class="small muted tabular" style="font-weight:700;min-width:34px;text-align:center">${idx + 1}/${this.steps.length}</span>
               <button id="btn-mod-next" class="hw-circle-nav" ${idx >= this.steps.length - 1 ? 'disabled' : ''} aria-label="Next">${SVG_NEXT}</button>
             </div>
-            <button id="btn-mod-close" class="hw-pill-cta" style="height:44px;font-size:14.5px">CLOSE</button>
+            <button id="btn-mod-close" class="hw-pill-cta" style="height:44px;font-size:14.5px">${t('close')}</button>
           </div>
         </div>
       </div>
@@ -763,7 +716,7 @@ export class ProgramDetailController {
       const startTs = performance.now();
       const tick = (now: number) => {
         if (!canvas || !ctx2d || this.inspectIdx !== idx || this.inspectTab !== 'demo') return;
-        const cycleT = ((now - startTs) % 3000) / 3000;
+        const cycleT = ((now - startTs) % 2800) / 2800;
         renderDemoCanvas(
           ctx2d,
           canvas.width,
@@ -771,12 +724,12 @@ export class ProgramDetailController {
           camId,
           cycleT,
           {
-            bg: '#f1f4f8',
-            floor: '#b6beca',
+            bg: '#eceff3',
+            floor: '#8ad3fa',
             bone: '#111827',
             accent: '#0066ff',
             muted: '#8c95a2',
-            text: '#374151',
+            text: '#111827',
             guide: '#0066ff',
           },
           false,
@@ -850,14 +803,22 @@ export class ProgramDetailController {
 
   private renderRest(container: HTMLElement, program: WorkoutProgram, ctx: AppContext): void {
     const nextStep = this.steps[this.playIdx];
+    const nextCamId = nextStep ? resolveCameraExerciseId(nextStep) : null;
     container.innerHTML = `
       <div class="panel hw-rest-overlay">
-        <div class="kicker">Rest</div>
+        <div class="kicker">${t('rest_heading')}</div>
         <div id="rest-countdown" class="hw-rest-timer tabular">${formatDuration(this.restTimerLeft)}</div>
-        ${nextStep ? `<div class="small muted">Next: <strong style="color:var(--ink)">${nextStep.name}</strong> (${formatStepTarget(nextStep, this.forceMode)})</div>` : ''}
+        ${
+          nextStep && nextCamId
+            ? `<div class="stack-sm" style="align-items:center">
+                <div class="hw-ex-sprite-thumb" style="width:128px;height:86px;background-image:url('./sprites/${nextCamId}.jpg')"></div>
+                <div class="small muted">${t('next_up')} <strong style="color:var(--ink)">${nextStep.name}</strong> (${formatStepTarget(nextStep, this.forceMode)})</div>
+              </div>`
+            : ''
+        }
         <div class="row" style="margin-top:8px">
           <button id="btn-rest-add" class="btn btn-pill">+15s</button>
-          <button id="btn-rest-skip" class="btn btn-primary btn-pill">Skip Rest</button>
+          <button id="btn-rest-skip" class="btn btn-primary btn-pill">${t('skip_rest')}</button>
         </div>
       </div>
     `;
@@ -898,6 +859,7 @@ export class ProgramDetailController {
       return;
     }
 
+    const lang = getLang();
     const mode = this.effectiveMode(step);
     const val = step.targetValue;
     const header = `
@@ -906,7 +868,7 @@ export class ProgramDetailController {
           <div class="kicker">${program.title} &nbsp;|&nbsp; ${this.playIdx + 1}/${this.steps.length}</div>
           <h2 style="margin:0">${step.name}</h2>
         </div>
-        <button id="btn-quit-player" class="btn btn-sm btn-pill">Exit</button>
+        <button id="btn-quit-player" class="btn btn-sm btn-pill">${t('exit')}</button>
       </div>
     `;
 
@@ -922,8 +884,8 @@ export class ProgramDetailController {
       exerciseId: camId,
       targetRepsLabel:
         mode === 'time'
-          ? `${val}s clean hold`
-          : `${val} reps${step.sets && step.sets > 1 ? ` × ${step.sets}` : ''}`,
+          ? `${val}s ${lang === 'id' ? 'tahan benar' : 'clean hold'}`
+          : `${val} ${lang === 'id' ? 'rep' : 'reps'}${step.sets && step.sets > 1 ? ` × ${step.sets}` : ''}`,
       voiceCoach: ctx.voiceCoach,
       debugDefault: ctx.profile.debugOverlayDefault,
       guideDefault: ctx.profile.targetGuideDefault,
@@ -1003,28 +965,29 @@ export class ProgramDetailController {
     ctx: AppContext,
   ): void {
     const durationMin = Math.max(1, Math.round((Date.now() - this.startedAtMs) / 60000));
+    const lang = getLang();
     container.innerHTML = `
       <div class="panel stack-sm">
-        <div class="kicker">Saved</div>
-        <h1>${program.title} Complete</h1>
+        <div class="kicker">${t('workout_saved')}</div>
+        <h1>${program.title} — ${t('workout_complete')}</h1>
         <div class="home-metrics">
           <div class="metric-item">
-            <span class="metric-label">Completed</span>
+            <span class="metric-label">${lang === 'id' ? 'Selesai' : 'Completed'}</span>
             <span class="metric-value tabular">${this.completedCount}/${this.steps.length}</span>
           </div>
           <div class="metric-item">
-            <span class="metric-label">Duration</span>
-            <span class="metric-value tabular">${durationMin} min</span>
+            <span class="metric-label">${lang === 'id' ? 'Durasi' : 'Duration'}</span>
+            <span class="metric-value tabular">${durationMin} ${t('mins')}</span>
           </div>
           <div class="metric-item">
-            <span class="metric-label">AI Clean / Fault</span>
+            <span class="metric-label">AI Benar / Salah</span>
             <span class="metric-value tabular">${this.totalCameraValid} / ${this.totalCameraRejected}</span>
           </div>
         </div>
-        ${program.isChallenge ? `<p class="small muted">Next: Day ${dayNum}.</p>` : ''}
+        ${program.isChallenge ? `<p class="small muted">${lang === 'id' ? 'Berikutnya: Hari' : 'Next: Day'} ${dayNum}.</p>` : ''}
         <div class="row">
-          <button id="btn-sum-report" class="hw-pill-cta" style="flex:1;height:46px">View Report</button>
-          <button id="btn-sum-home" class="btn btn-pill">Done</button>
+          <button id="btn-sum-report" class="hw-pill-cta" style="flex:1;height:46px">${t('view_report')}</button>
+          <button id="btn-sum-home" class="btn btn-pill">${t('done')}</button>
         </div>
       </div>
     `;

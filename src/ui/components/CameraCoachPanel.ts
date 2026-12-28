@@ -1,4 +1,5 @@
 import { VoiceCoach } from '../../audio/voiceCoach';
+import { getLang, translateBanner } from '../../i18n/translations';
 import { renderPoseOverlay } from '../../cv/debugOverlay';
 import { renderDemoCanvas } from '../../cv/exercises/formDemoAnimator';
 import { getCameraExerciseSpec } from '../../cv/exercises';
@@ -645,9 +646,14 @@ export class CameraCoachPanel {
           ? `Left: ${a.leftReps}  |  Right: ${a.rightReps}`
           : '';
     }
-    if (cueEl) cueEl.textContent = a.cueBanner;
+    if (cueEl) cueEl.textContent = translateBanner(a.cueBanner);
     if (subEl) subEl.textContent = a.subCue;
-    if (rejEl) rejEl.textContent = `Uncounted faults: ${a.rejectedReps}`;
+    if (rejEl) {
+      rejEl.textContent =
+        getLang() === 'id'
+          ? `Kesalahan tidak dihitung: ${a.rejectedReps}`
+          : `Uncounted faults: ${a.rejectedReps}`;
+    }
     if (phaseEl) phaseEl.textContent = `PHASE: ${a.phase}`;
     if (angEl) angEl.textContent = `${a.primaryAngleLabel} ${a.primaryAngleDeg} deg`;
     if (sideEl) sideEl.textContent = a.detectedSide.toUpperCase();

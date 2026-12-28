@@ -1,15 +1,26 @@
 import type { VoiceCueRequest } from '../cv/types';
+import { getLang, translateVoiceCue, type AppLanguage } from '../i18n/translations';
 
 export class VoiceCoach {
   private enabled = true;
+  private lang: AppLanguage = getLang();
   private audioCtx: AudioContext | null = null;
   private lastCueTimes = new Map<string, number>();
-  private selectedVoice: SpeechSynthesisVoice | null = null;
+  private selectedVoices: Partial<Record<AppLanguage, SpeechSynthesisVoice | null>> = {};
   private speakTimer: number | null = null;
   private unlocked = false;
 
   constructor() {
     this.initVoices();
+  }
+
+  setLanguage(lang: AppLanguage): void {
+    this.lang = lang;
+    this.initVoices();
+  }
+
+  getLanguage(): AppLanguage {
+    return this.lang;
   }
 
   private initVoices(): void {
@@ -18,7 +29,12 @@ export class VoiceCoach {
       try {
         const voices = window.speechSynthesis.getVoices();
         if (!voices || voices.length === 0) return;
-        this.selectedVoice =
+        this.selectedVoices.id =
+          voices.find((v) => v.lang.toLowerCase() === 'id-id') ??
+          voices.find((v) => v.lang.toLowerCase().startsWith('id')) ??
+          voices.find((v) => v.lang.toLowerCase().startsWith('ms')) ??
+          null;
+        this.selectedVoices.en =
           voices.find((v) => v.lang.toLowerCase() === 'en-us') ??
           voices.find((v) => v.lang.toLowerCase().startsWith('en')) ??
           voices[0] ??
@@ -51,7 +67,6 @@ export class VoiceCoach {
           void this.audioCtx.resume();
         }
         if (!this.unlocked) {
-          // Silent buffer unlocks audio output on mobile WebKit / WebView
           const buf = this.audioCtx.createBuffer(1, 1, 22050);
           const src = this.audioCtx.createBufferSource();
           src.buffer = buf;
@@ -123,8 +138,12 @@ export class VoiceCoach {
     }
   }
 
-  private speakText(text: string, rate: number, interrupt: boolean): void {
+  private speakText(rawText: string, rate: number, interrupt: boolean): void {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const activeLang = getLang();
+    this.lang = activeLang;
+    const text = translateVoiceCue(rawText, activeLang);
+
     try {
       const synth = window.speechSynthesis;
       if (this.speakTimer !== null) {
@@ -136,8 +155,9 @@ export class VoiceCoach {
         try {
           if (synth.paused) synth.resume();
           const utter = new SpeechSynthesisUtterance(text);
-          if (this.selectedVoice) utter.voice = this.selectedVoice;
-          utter.lang = this.selectedVoice?.lang || 'en-US';
+          const preferredVoice = this.selectedVoices[activeLang];
+          if (preferredVoice) utter.voice = preferredVoice;
+          utter.lang = activeLang === 'id' ? (preferredVoice?.lang || 'id-ID') : (preferredVoice?.lang || 'en-US');
           utter.rate = rate;
           utter.pitch = 1.0;
           utter.volume = 1.0;
@@ -186,7 +206,7 @@ export class VoiceCoach {
     }
 
     const interrupt = cue.priority === 'correction' || cue.priority === 'rep';
-    const rate = cue.priority === 'correction' ? 1.04 : 1.1;
+    const rate = cue.priority === 'correction' ? 1.02 : 1.08;
     this.speakText(cue.text, rate, interrupt);
   }
 
@@ -196,6 +216,6 @@ export class VoiceCoach {
     this.playTone(523, 90, 0, 0.18);
     this.playTone(659, 90, 0.09, 0.18);
     this.playTone(784, 150, 0.18, 0.2);
-    this.speakText(text, 1.05, true);
+    this.speakText(text, 1.04, true);
   }
 }

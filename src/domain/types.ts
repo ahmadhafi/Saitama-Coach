@@ -30,12 +30,38 @@ export interface BaselineTest {
   maxSitups: number;
 }
 
+export interface CustomProgramData {
+  id: string;
+  title: string;
+  subtitle: string;
+  category: 'Build Muscle' | 'Lose Weight' | 'Full Body';
+  bodyFocus: string;
+  level: 1 | 2 | 3;
+  equipment: 'Dumbbells (<=20 kg)' | 'No Equipment' | 'Mixed';
+  restTimerSec: number;
+  exercises: Array<{
+    id: string;
+    name: string;
+    mode: 'reps' | 'time';
+    targetValue: number;
+    sets?: number;
+    cameraId?: CameraExerciseId;
+    focusAreas: string[];
+    instructions: string[];
+    kcalEstimate: number;
+    section?: 'Warm Up' | 'Training' | 'Cool Down';
+  }>;
+  createdAtISO: string;
+}
+
 export interface UserProfile {
   id: 'default';
   heightCm: number;
   weightKg?: number;
   weeklyGoalDays?: number;
   challengeProgress?: Record<string, number>;
+  customPrograms?: CustomProgramData[];
+  language?: 'id' | 'en';
   maxDumbbellKg: number;
   dumbbellIncrementKg: number;
   theme: ThemePreference;

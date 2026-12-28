@@ -257,6 +257,17 @@ function minExerciseTargetFor(program: WorkoutProgram): number {
  * and guarantees a complete 12–18+ exercise session (never 5 exercises!).
  */
 export function buildStructuredProgramSteps(program: WorkoutProgram): StructuredStep[] {
+  if (program.isCustom) {
+    return program.exercises.map((step) => ({
+      ...step,
+      instructions: [...step.instructions],
+      focusAreas: [...step.focusAreas],
+      section:
+        (step as Partial<StructuredStep>).section ??
+        (isWarmupName(step.name) ? 'Warm Up' : isCooldownName(step.name) ? 'Cool Down' : 'Training'),
+    }));
+  }
+
   const targetTotal = Math.min(30, Math.max(12, minExerciseTargetFor(program)));
   const warmUps: StructuredStep[] = [];
   const training: StructuredStep[] = [];
@@ -276,8 +287,16 @@ export function buildStructuredProgramSteps(program: WorkoutProgram): Structured
     }
   }
 
-  // Ensure at least 2 Warm Up moves
-  const focus = program.bodyFocus ?? 'Full Body';
+  const rawFocus = program.bodyFocus ?? 'Full Body';
+  const focus =
+    rawFocus === 'Glutes'
+      ? 'Leg'
+      : rawFocus === 'Back' || rawFocus === 'Shoulder'
+        ? 'Shoulder & Back'
+        : rawFocus === 'Fat Burn' || rawFocus === 'Mobility'
+          ? 'Full Body'
+          : rawFocus;
+
   const wuCandidates =
     focus === 'Forearm'
       ? [WARM_UP_POOL[4]!, WARM_UP_POOL[0]!, WARM_UP_POOL[2]!]
@@ -292,7 +311,6 @@ export function buildStructuredProgramSteps(program: WorkoutProgram): Structured
     }
   }
 
-  // Ensure at least 3 Cool Down stretches
   const cdPool =
     focus === 'Leg' ? COOL_DOWN_POOL.lower! : focus === 'Abs' ? COOL_DOWN_POOL.abs! : COOL_DOWN_POOL.upper!;
   for (const cd of cdPool) {
@@ -303,7 +321,6 @@ export function buildStructuredProgramSteps(program: WorkoutProgram): Structured
     }
   }
 
-  // Fill Training up to targetTotal (12–18+ exercises) with complementary movements
   const compPool = [
     ...(COMPLEMENTARY_POOL[focus] ?? []),
     ...(COMPLEMENTARY_POOL['Full Body'] ?? []),

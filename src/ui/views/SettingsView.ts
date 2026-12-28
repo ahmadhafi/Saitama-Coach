@@ -1,5 +1,6 @@
 import type { ReducedReason, StrengthExerciseId, ThemePreference } from '../../domain/types';
 import { EXERCISE_CATALOG } from '../../domain/exercises';
+import { getLang, setLang, t, type AppLanguage } from '../../i18n/translations';
 import type { AppContext } from '../context';
 
 export function renderSettingsView(
@@ -141,6 +142,13 @@ export function renderSettingsView(
               <option value="dark" ${p.theme === 'dark' ? 'selected' : ''}>Dark mode</option>
             </select>
           </div>
+          <div class="field">
+            <label for="set-lang">${t('language_label')}</label>
+            <select id="set-lang" class="select">
+              <option value="id" ${(p.language ?? getLang()) === 'id' ? 'selected' : ''}>Bahasa Indonesia (Panduan + Suara AI)</option>
+              <option value="en" ${(p.language ?? getLang()) === 'en' ? 'selected' : ''}>English (Guide + AI Voice)</option>
+            </select>
+          </div>
         </div>
 
         <div class="row" style="margin-top:4px">
@@ -280,8 +288,10 @@ export function renderSettingsView(
       nextWeights[id] = Math.min(maxKg, Math.max(0, val));
     }
 
+    const langVal = (container.querySelector<HTMLSelectElement>('#set-lang')?.value ?? getLang()) as AppLanguage;
     const nextProfile = {
       ...p,
+      language: langVal,
       heightCm: Number(container.querySelector<HTMLInputElement>('#set-height')?.value ?? 165),
       dumbbellIncrementKg: Math.max(
         0.25,
@@ -305,13 +315,17 @@ export function renderSettingsView(
       workingWeightsKg: nextWeights,
     };
 
+    setLang(langVal);
+    ctx.voiceCoach.setLanguage(langVal);
     await ctx.store.saveProfile(nextProfile);
     ctx.voiceCoach.setEnabled(nextProfile.voiceEnabled);
     applyTheme(nextProfile.theme);
     await ctx.refreshState(true);
 
+    const quickLang = document.querySelector<HTMLButtonElement>('#quick-lang-btn');
+    if (quickLang) quickLang.textContent = langVal.toUpperCase();
     const status = container.querySelector('#settings-status');
-    if (status) status.textContent = 'Settings saved.';
+    if (status) status.textContent = langVal === 'id' ? 'Pengaturan tersimpan.' : 'Settings saved.';
   });
 
   container.querySelector('#btn-export-json')?.addEventListener('click', async () => {

@@ -15,10 +15,12 @@ import type {
   WorkoutHistoryEntry,
 } from './domain/types';
 import { getProgramById } from './domain/workouts';
+import { getLang, setLang, t, type AppLanguage } from './i18n/translations';
 import { CoachStore } from './storage/db';
 import { SyncClient } from './storage/syncClient';
 import type { AppContext, RouteId } from './ui/context';
 import { renderAuthView } from './ui/views/AuthView';
+import { renderCustomBuilderView } from './ui/views/CustomBuilderView';
 import { DiscoverViewController } from './ui/views/DiscoverView';
 import { renderHomeView } from './ui/views/HomeView';
 import { renderInsightsView } from './ui/views/InsightsView';
@@ -30,25 +32,25 @@ import { SessionViewController } from './ui/views/SessionView';
 import { renderSettingsView } from './ui/views/SettingsView';
 
 // 4-tab Home Workout UI navigation: Training | Discover | Report | Settings
-const NAV_ITEMS: ReadonlyArray<{ id: RouteId; label: string; icon: string }> = [
+const NAV_ITEMS: ReadonlyArray<{ id: RouteId; labelKey: string; icon: string }> = [
   {
     id: 'today',
-    label: 'Training',
+    labelKey: 'nav_training',
     icon: '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 6.5v11M17.5 6.5v11M3 9v6M21 9v6M6.5 12h11"/></svg>',
   },
   {
     id: 'discover',
-    label: 'Discover',
+    labelKey: 'nav_discover',
     icon: '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>',
   },
   {
     id: 'report',
-    label: 'Report',
+    labelKey: 'nav_report',
     icon: '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 20V10M12 20V4M6 20v-6"/></svg>',
   },
   {
     id: 'settings',
-    label: 'Settings',
+    labelKey: 'nav_settings',
     icon: '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
   },
 ];
@@ -71,6 +73,12 @@ function parseHash(): { route: RouteId; programId: string | null } {
   const raw = window.location.hash.replace(/^#\/?/, '').split('?')[0] ?? '';
   if (raw.startsWith('program/')) {
     return { route: 'program', programId: raw.slice('program/'.length) };
+  }
+  if (raw.startsWith('builder/')) {
+    return { route: 'builder', programId: raw.slice('builder/'.length) };
+  }
+  if (raw === 'builder') {
+    return { route: 'builder', programId: null };
   }
   switch (raw) {
     case 'discover':
@@ -123,6 +131,9 @@ async function bootstrap(): Promise<void> {
   let activeProgramId: string | null = parsedInit.programId;
 
   applyTheme(profile.theme);
+  const initLang: AppLanguage = profile.language ?? getLang();
+  setLang(initLang);
+  voiceCoach.setLanguage(initLang);
   voiceCoach.setEnabled(profile.voiceEnabled);
 
   const todayISO = getTodayLocalISO();
@@ -156,6 +167,11 @@ async function bootstrap(): Promise<void> {
       programCtrl.resetForProgram();
       window.location.hash = `#/program/${programId}`;
     },
+    openBuilder: (editId?: string) => {
+      activeProgramId = editId ?? null;
+      ctx.activeProgramId = activeProgramId;
+      window.location.hash = editId ? `#/builder/${editId}` : '#/builder';
+    },
     refreshState: async (pushToServer = false) => {
       if (pushToServer && syncClient.getStatus().signedIn) {
         await syncClient.pushNow(store);
@@ -183,7 +199,7 @@ async function bootstrap(): Promise<void> {
 
   function buildNavButtons(active: RouteId): string {
     const activeTab =
-      active === 'session' || active === 'program'
+      active === 'session' || active === 'program' || active === 'builder'
         ? 'today'
         : active === 'practice' || active === 'plan' || active === 'runs'
           ? 'discover'
@@ -194,7 +210,7 @@ async function bootstrap(): Promise<void> {
       (item) =>
         `<button class="nav-btn" data-route="${item.id}" ${item.id === activeTab ? 'aria-current="page"' : ''}>
           <span class="nav-icon">${item.icon}</span>
-          <span class="nav-label">${item.label}</span>
+          <span class="nav-label">${t(item.labelKey)}</span>
         </button>`,
     ).join('');
   }
@@ -209,6 +225,7 @@ async function bootstrap(): Promise<void> {
           </div>
           <div class="top-bar-actions">
             <span id="header-done-pill" class="header-stat-pill tabular">0 done</span>
+            <button id="quick-lang-btn" class="btn btn-sm btn-pill" aria-label="Switch language">${getLang().toUpperCase()}</button>
             <button id="quick-theme-btn" class="btn btn-sm btn-pill" aria-label="Toggle theme">Theme</button>
           </div>
         </div>
@@ -221,6 +238,7 @@ async function bootstrap(): Promise<void> {
   const bottomNav = appEl.querySelector<HTMLElement>('#bottom-nav')!;
   const outlet = appEl.querySelector<HTMLElement>('#main-outlet')!;
   const headerDonePill = appEl.querySelector<HTMLElement>('#header-done-pill');
+  const langBtn = appEl.querySelector<HTMLButtonElement>('#quick-lang-btn');
   let allowOfflineGuest = false;
 
   function updateHeaderBadge(): void {
@@ -277,11 +295,14 @@ async function bootstrap(): Promise<void> {
 
     switch (currentRoute) {
       case 'program': {
-        const prog = activeProgramId ? getProgramById(activeProgramId) : undefined;
+        const prog = activeProgramId ? getProgramById(activeProgramId, ctx.profile) : undefined;
         if (prog) programCtrl.render(outlet, prog, ctx);
         else renderHomeView(outlet, ctx);
         break;
       }
+      case 'builder':
+        renderCustomBuilderView(outlet, ctx, activeProgramId);
+        break;
       case 'discover':
         discoverCtrl.render(outlet, ctx);
         break;
@@ -314,6 +335,17 @@ async function bootstrap(): Promise<void> {
     }
     window.scrollTo({ top: 0 });
   }
+
+  langBtn?.addEventListener('click', async () => {
+    const next: AppLanguage = getLang() === 'id' ? 'en' : 'id';
+    setLang(next);
+    voiceCoach.setLanguage(next);
+    if (langBtn) langBtn.textContent = next.toUpperCase();
+    const nextProfile = { ...ctx.profile, language: next };
+    await store.saveProfile(nextProfile);
+    await ctx.refreshState(true);
+    renderRoute();
+  });
 
   appEl.querySelector('#quick-theme-btn')?.addEventListener('click', async () => {
     const currentlyDark =

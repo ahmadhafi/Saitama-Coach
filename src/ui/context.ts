@@ -21,7 +21,8 @@ export type RouteId =
   | 'runs'
   | 'report'
   | 'settings'
-  | 'program';
+  | 'program'
+  | 'builder';
 
 export interface AppContext {
   store: CoachStore;
@@ -39,6 +40,7 @@ export interface AppContext {
   activeProgramId: string | null;
   navigate(route: RouteId): void;
   openProgram(programId: string): void;
+  openBuilder(editId?: string): void;
   refreshState(pushToServer?: boolean): Promise<void>;
   setActiveMinimumMode(enabled: boolean): void;
 }

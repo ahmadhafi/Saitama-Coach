@@ -24,11 +24,11 @@
   --fault-border: #dc2626;
   --ok-ink: #15803d;
 
-  /* Mobile & Tablet-only shell sizing */
+  /* Widened Mobile & Tablet shell sizing */
   --radius: 14px;
   --radius-sm: 10px;
   --nav-height: 64px;
-  --max-width: 768px;
+  --max-width: 960px;
 }
 
 @media (prefers-color-scheme: dark) {
