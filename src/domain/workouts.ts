@@ -219,17 +219,18 @@ export const WORKOUT_PROGRAMS: ReadonlyArray<WorkoutProgram> = [
         kcalEstimate: 34,
       },
       {
-        id: 'calf_raise',
-        name: 'Single-Leg Dumbbell Calf Raise',
+        id: 'sumo_goblet',
+        name: 'Sumo Dumbbell Goblet Squat',
         mode: 'reps',
         targetValue: 15,
         sets: 3,
-        focusAreas: ['Calves', 'Ankle Stability'],
+        cameraId: 'goblet_squat',
+        focusAreas: ['Inner Thighs', 'Glutes', 'Quads'],
         instructions: [
-          'Hold a dumbbell in one hand and steady yourself on a wall with the other.',
-          'Rise onto the ball of your foot, pause 2 seconds at peak contraction, lower slowly (15/leg).',
+          'Take a wide stance with toes angled out 30 degrees and hold one heavy dumbbell vertically.',
+          'Sit deep keeping chest upright, pause 1 second at the bottom, and drive through heels.',
         ],
-        kcalEstimate: 22,
+        kcalEstimate: 34,
       },
     ],
   },
@@ -381,16 +382,17 @@ export const WORKOUT_PROGRAMS: ReadonlyArray<WorkoutProgram> = [
         kcalEstimate: 36,
       },
       {
-        id: 'dead_bug',
-        name: 'Dead Bug Core Finisher',
+        id: 'leg_raise_finisher',
+        name: 'Lying Leg Raises Finisher',
         mode: 'reps',
         targetValue: 16,
         sets: 2,
-        focusAreas: ['Deep Core', 'Lower Back Protection'],
+        cameraId: 'leg_raise',
+        focusAreas: ['Lower Abs', 'Deep Core'],
         instructions: [
-          'Keep lower back glued to the floor while extending opposite arm and leg slowly.',
+          'Keep lower back glued flat to the mat while raising straight legs to 90 degrees and lowering slowly.',
         ],
-        kcalEstimate: 22,
+        kcalEstimate: 24,
       },
     ],
   },
@@ -565,35 +567,36 @@ export const WORKOUT_PROGRAMS: ReadonlyArray<WorkoutProgram> = [
         kcalEstimate: 32,
       },
       {
-        id: 'dead_bug',
-        name: 'Dead Bug Core Control',
+        id: 'leg_raises',
+        name: 'Lying Leg Raises',
         mode: 'reps',
         targetValue: 16,
         sets: 2,
-        focusAreas: ['Deep Core', 'Abs'],
+        cameraId: 'leg_raise',
+        focusAreas: ['Lower Abs', 'Abs'],
         instructions: [
-          'Press lower back flat into the mat before extending opposite arm and leg.',
-          'Exhale on reach and stop before lower back lifts off the floor.',
+          'Press lower back flat into the mat and raise straight legs smoothly to 90 degrees.',
+          'Lower slowly under control without letting feet slam onto the floor.',
         ],
+        kcalEstimate: 24,
+      },
+      {
+        id: 'russian_twist',
+        name: 'Seated Russian Twist',
+        mode: 'reps',
+        targetValue: 24,
+        focusAreas: ['Obliques', 'Core'],
+        instructions: ['Lean back 45 degrees with feet lifted and rotate torso smoothly side to side.'],
         kcalEstimate: 22,
       },
       {
-        id: 'side_plank_l',
-        name: 'Side Plank Left',
+        id: 'plank_finish',
+        name: 'Forearm Plank Hold',
         mode: 'time',
-        targetValue: 30,
-        focusAreas: ['Obliques', 'Core'],
-        instructions: ['Stack left elbow under shoulder and lift hips into a straight line.'],
-        kcalEstimate: 16,
-      },
-      {
-        id: 'side_plank_r',
-        name: 'Side Plank Right',
-        mode: 'time',
-        targetValue: 30,
-        focusAreas: ['Obliques', 'Core'],
-        instructions: ['Stack right elbow under shoulder and lift hips into a straight line.'],
-        kcalEstimate: 16,
+        targetValue: 40,
+        focusAreas: ['Core', 'Shoulders'],
+        instructions: ['Brace core and glutes in one rigid straight line from head to heels.'],
+        kcalEstimate: 20,
       },
     ],
   },
@@ -743,18 +746,22 @@ export const WORKOUT_PROGRAMS: ReadonlyArray<WorkoutProgram> = [
 ];
 
 export function customProgramToWorkoutProgram(cp: CustomProgramData): WorkoutProgram {
-  const image =
-    cp.bodyFocus === 'Aerobic'
-      ? './images/aerobic-cardio.jpg'
-      : cp.bodyFocus === 'Leg' || cp.bodyFocus === 'Glutes'
-        ? './images/challenge-lowerbody.jpg'
-        : cp.bodyFocus === 'Abs' || cp.bodyFocus === 'Fat Burn'
-          ? './images/challenge-abs.jpg'
-          : cp.bodyFocus === 'Arm' || cp.bodyFocus === 'Shoulder'
-            ? './images/focus-arm.jpg'
-            : cp.equipment === 'Dumbbells (<=20 kg)'
-              ? './images/challenge-dumbbell.jpg'
-              : './images/challenge-fullbody.jpg';
+  const coverMap: Record<string, string> = {
+    Aerobic: './images/aerobic-cardio.jpg',
+    Abs: './images/cards/abs_beg.jpg',
+    Arm: './images/cards/arm_beg.jpg',
+    Forearm: './images/cards/forearm_beg.jpg',
+    Chest: './images/cards/chest_beg.jpg',
+    Leg: './images/cards/leg_beg.jpg',
+    Glutes: './images/cards/glutes_beg.jpg',
+    Back: './images/cards/back_beg.jpg',
+    Shoulder: './images/cards/shoulder_beg.jpg',
+    'Shoulder & Back': './images/cards/shback_beg.jpg',
+    'Full Body': './images/cards/fullbody_beg.jpg',
+    'Fat Burn': './images/cards/fatburn_beg.jpg',
+    Mobility: './images/cards/mobility_daily.jpg',
+  };
+  const image = coverMap[cp.bodyFocus] ?? './images/cards/fullbody_int.jpg';
   const estMins = Math.max(
     6,
     Math.round(

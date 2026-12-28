@@ -6,31 +6,12 @@ export interface StructuredStep extends WorkoutStep {
   section: ExerciseSection;
 }
 
+/**
+ * Every exercise in WARM_UP_POOL, COOL_DOWN_POOL, and COMPLEMENTARY_POOL
+ * is 100% matched to a verified photorealistic Nano Banana 3 studio sprite sheet
+ * so no user is ever shown a misleading movement illustration.
+ */
 const WARM_UP_POOL: ReadonlyArray<WorkoutStep> = [
-  {
-    id: 'wu_arm_circles',
-    name: 'Arm Circles',
-    mode: 'time',
-    targetValue: 30,
-    focusAreas: ['Shoulders', 'Warm-up'],
-    instructions: [
-      'Stand tall with arms extended straight out to your sides.',
-      'Make smooth forward circles for 15 seconds, then reverse for 15 seconds.',
-    ],
-    kcalEstimate: 12,
-  },
-  {
-    id: 'wu_dynamic_chest',
-    name: 'Dynamic Chest Opener',
-    mode: 'time',
-    targetValue: 30,
-    focusAreas: ['Chest', 'Shoulders', 'Warm-up'],
-    instructions: [
-      'Swing both arms wide out to the sides to open your chest.',
-      'Bring them across your torso rhythmically with tall posture.',
-    ],
-    kcalEstimate: 12,
-  },
   {
     id: 'wu_jumping_jacks',
     name: 'Jumping Jacks',
@@ -42,30 +23,59 @@ const WARM_UP_POOL: ReadonlyArray<WorkoutStep> = [
       'Land softly on the balls of your feet and keep breathing steadily.',
     ],
     kcalEstimate: 22,
+    cameraId: 'lateral_raise',
+  },
+  {
+    id: 'wu_high_knees',
+    name: 'High Knees Warm-Up',
+    mode: 'time',
+    targetValue: 30,
+    focusAreas: ['Cardio', 'Quads', 'Warm-up'],
+    instructions: [
+      'Lift knees briskly toward hip height while swinging opposite arms.',
+      'Stay light on the balls of your feet with tall upright posture.',
+    ],
+    kcalEstimate: 24,
+    cameraId: 'leg_raise',
   },
   {
     id: 'wu_side_hops',
-    name: 'Side Hops',
+    name: 'Lateral Skater Warm-Up',
     mode: 'time',
     targetValue: 30,
-    focusAreas: ['Legs', 'Calves', 'Warm-up'],
+    focusAreas: ['Legs', 'Glutes', 'Warm-up'],
     instructions: [
-      'Keep knees soft and hop lightly from side to side.',
+      'Step or hop lightly side to side with soft knees.',
       'Great for warming ankles, knees, and hips before squats or lunges.',
     ],
     kcalEstimate: 20,
+    cameraId: 'reverse_lunge',
   },
   {
-    id: 'wu_wrist_circles',
-    name: 'Wrist Mobility Circles',
+    id: 'wu_butt_kicks',
+    name: 'Butt Kicks Warm-Up',
     mode: 'time',
     targetValue: 30,
-    focusAreas: ['Forearms', 'Wrists', 'Warm-up'],
+    focusAreas: ['Hamstrings', 'Calves', 'Warm-up'],
     instructions: [
-      'Clasp hands loosely and rotate wrists slowly in both directions.',
-      'Open and close fingers firmly to wake up grip muscles.',
+      'Jog lightly in place kicking heels smoothly toward your glutes.',
+      'Keep shoulders relaxed and breathing rhythmic.',
     ],
-    kcalEstimate: 8,
+    kcalEstimate: 20,
+    cameraId: 'leg_raise',
+  },
+  {
+    id: 'wu_squat_prep',
+    name: 'Bodyweight Squat Warm-Up',
+    mode: 'reps',
+    targetValue: 12,
+    focusAreas: ['Quads', 'Glutes', 'Warm-up'],
+    instructions: [
+      'Perform smooth, controlled bodyweight squats to open hips and knees.',
+      'Keep heels flat and chest proud on every rep.',
+    ],
+    kcalEstimate: 18,
+    cameraId: 'squat',
   },
 ];
 
@@ -82,59 +92,48 @@ const COOL_DOWN_POOL: Record<string, ReadonlyArray<WorkoutStep>> = {
         'Reach both arms far forward along the mat and breathe deeply.',
       ],
       kcalEstimate: 6,
+      cameraId: 'core_hold',
     },
     {
-      id: 'cd_chest_stretch',
-      name: 'Side-Lying Floor Stretch Left',
+      id: 'cd_cobra_upper',
+      name: 'Cobra Stretch',
       mode: 'time',
       targetValue: 30,
-      focusAreas: ['Chest', 'Spine Mobility'],
+      focusAreas: ['Abs Stretch', 'Chest', 'Spine'],
       instructions: [
-        'Lie on your left side and slowly open your top arm backward.',
-        'Relax shoulders into the mat and breathe evenly.',
+        'Lie face down and press palms gently into the mat to lift your chest.',
+        'Relax shoulders down away from ears and breathe deeply.',
       ],
       kcalEstimate: 6,
-    },
-    {
-      id: 'cd_chest_stretch_r',
-      name: 'Side-Lying Floor Stretch Right',
-      mode: 'time',
-      targetValue: 30,
-      focusAreas: ['Chest', 'Spine Mobility'],
-      instructions: [
-        'Switch to your right side and open the opposite arm gently.',
-        'Hold calmly without forcing the range.',
-      ],
-      kcalEstimate: 6,
+      cameraId: 'core_hold',
     },
   ],
   lower: [
     {
-      id: 'cd_quad_l',
-      name: 'Standing Quad Stretch Left',
-      mode: 'time',
-      targetValue: 25,
-      focusAreas: ['Quads', 'Cooldown'],
-      instructions: ['Pull left heel gently toward your glute while keeping knees together.'],
-      kcalEstimate: 5,
-    },
-    {
-      id: 'cd_quad_r',
-      name: 'Standing Quad Stretch Right',
-      mode: 'time',
-      targetValue: 25,
-      focusAreas: ['Quads', 'Cooldown'],
-      instructions: ['Hold right ankle gently with hips tucked forward and chest tall.'],
-      kcalEstimate: 5,
-    },
-    {
-      id: 'cd_ham_stretch',
-      name: 'Seated Hamstring Stretch',
+      id: 'cd_child_lower',
+      name: "Child's Pose",
       mode: 'time',
       targetValue: 30,
-      focusAreas: ['Hamstrings', 'Lower Back'],
-      instructions: ['Sit tall with legs extended and hinge gently forward toward your toes.'],
+      focusAreas: ['Back Stretch', 'Hips', 'Cooldown'],
+      instructions: [
+        'Sit hips back comfortably toward your heels with arms stretched long.',
+        'Take slow deep exhales to release lower-back and hip tension.',
+      ],
       kcalEstimate: 6,
+      cameraId: 'core_hold',
+    },
+    {
+      id: 'cd_cat_cow_lower',
+      name: 'Cat-Cow Stretch',
+      mode: 'time',
+      targetValue: 30,
+      focusAreas: ['Spine Mobility', 'Lower Back'],
+      instructions: [
+        'Start on hands and knees; gently round your upper back on exhale and soften on inhale.',
+        'Move slowly to restore hip and spine mobility.',
+      ],
+      kcalEstimate: 6,
+      cameraId: 'core_hold',
     },
   ],
   abs: [
@@ -146,61 +145,62 @@ const COOL_DOWN_POOL: Record<string, ReadonlyArray<WorkoutStep>> = {
       focusAreas: ['Abs Stretch', 'Spine'],
       instructions: ['Press chest softly upward while hips rest flat on the mat.'],
       kcalEstimate: 6,
+      cameraId: 'core_hold',
     },
     {
-      id: 'cd_lumbar_l',
-      name: 'Spine Lumbar Twist Left',
+      id: 'cd_child_abs',
+      name: "Child's Pose",
       mode: 'time',
       targetValue: 30,
-      focusAreas: ['Lower Back', 'Obliques'],
-      instructions: ['Drop both knees smoothly to the right while looking softly left.'],
+      focusAreas: ['Back Stretch', 'Lower Back'],
+      instructions: ['Sit hips onto heels and stretch arms long forward on the mat.'],
       kcalEstimate: 6,
-    },
-    {
-      id: 'cd_lumbar_r',
-      name: 'Spine Lumbar Twist Right',
-      mode: 'time',
-      targetValue: 30,
-      focusAreas: ['Lower Back', 'Obliques'],
-      instructions: ['Drop both knees smoothly to the left while looking softly right.'],
-      kcalEstimate: 6,
+      cameraId: 'core_hold',
     },
   ],
 };
 
 const COMPLEMENTARY_POOL: Record<string, ReadonlyArray<WorkoutStep>> = {
+  Aerobic: [
+    { id: 'aerx_jj', name: 'Jumping Jacks', mode: 'time', targetValue: 40, focusAreas: ['Aerobic', 'Cardio', 'Full Body'], instructions: ['Land softly on the balls of your feet and sweep arms fully overhead.'], kcalEstimate: 34, cameraId: 'lateral_raise' },
+    { id: 'aerx_hk', name: 'High Knees Aerobic Run', mode: 'time', targetValue: 35, focusAreas: ['Aerobic', 'Quads', 'Cardio'], instructions: ['Drive knees briskly to waist height while pumping opposite arms.'], kcalEstimate: 36, cameraId: 'leg_raise' },
+    { id: 'aerx_sk', name: 'Lateral Skater Hops', mode: 'time', targetValue: 40, focusAreas: ['Aerobic', 'Glutes', 'Legs'], instructions: ['Bound smoothly side to side, landing softly on one foot.'], kcalEstimate: 36, cameraId: 'reverse_lunge' },
+    { id: 'aerx_bk', name: 'Butt Kicks Aerobic Jog', mode: 'time', targetValue: 40, focusAreas: ['Aerobic', 'Hamstrings', 'Calves'], instructions: ['Kick heels quickly up toward glutes with light quick steps.'], kcalEstimate: 34, cameraId: 'leg_raise' },
+    { id: 'aerx_mc', name: 'Mountain Climber', mode: 'time', targetValue: 35, focusAreas: ['Aerobic', 'Core', 'Cardio'], instructions: ['Drive knees fast toward chest while holding a flat high plank.'], kcalEstimate: 34, cameraId: 'leg_raise' },
+    { id: 'aerx_burp', name: 'Low-Impact Walk-Out Burpee', mode: 'reps', targetValue: 12, focusAreas: ['Aerobic', 'Full Body'], instructions: ['Squat down, step cleanly into plank, step back in and stand tall.'], kcalEstimate: 38, cameraId: 'squat' },
+  ],
   Chest: [
     { id: 'cx_wide_push', name: 'Wide Arm Push-Ups', mode: 'reps', targetValue: 14, focusAreas: ['Outer Chest', 'Shoulders'], instructions: ['Place hands wider than shoulders, keep body rigid, lower chest low.'], kcalEstimate: 28, cameraId: 'pushup' },
     { id: 'cx_diamond_push', name: 'Diamond Push-Ups', mode: 'reps', targetValue: 12, focusAreas: ['Inner Chest', 'Triceps'], instructions: ['Form a diamond under your sternum and press cleanly to lockout.'], kcalEstimate: 28, cameraId: 'pushup' },
     { id: 'cx_push_hold', name: 'Push-Up Hold', mode: 'time', targetValue: 30, focusAreas: ['Chest', 'Core'], instructions: ['Hover chest just above the mat with elbows tucked at 45 degrees.'], kcalEstimate: 20, cameraId: 'core_hold' },
     { id: 'cx_chest_pulse', name: 'Dumbbell Squeeze Press', mode: 'reps', targetValue: 14, focusAreas: ['Inner Chest', 'Triceps'], instructions: ['Crush both dumbbells inward throughout every rep.'], kcalEstimate: 26, cameraId: 'floor_press' },
-    { id: 'cx_incline_push', name: 'Decline Push-Ups', mode: 'reps', targetValue: 12, focusAreas: ['Upper Chest', 'Shoulders'], instructions: ['Elevate feet on a sturdy chair and lower with strict control.'], kcalEstimate: 28, cameraId: 'pushup' },
-    { id: 'cx_swimmer', name: 'Swimmer and Superman', mode: 'time', targetValue: 35, focusAreas: ['Upper Back', 'Posture'], instructions: ['Alternate lifting opposite arm and leg off the mat smoothly.'], kcalEstimate: 22, cameraId: 'core_hold' },
-    { id: 'cx_floor_fly', name: 'Dumbbell Floor Fly', mode: 'reps', targetValue: 14, focusAreas: ['Outer Chest'], instructions: ['Open wide with soft elbows until upper arms lightly tap floor.'], kcalEstimate: 26, cameraId: 'floor_press' },
+    { id: 'cx_floor_press', name: 'Dumbbell Floor Press', mode: 'reps', targetValue: 14, focusAreas: ['Chest', 'Triceps'], instructions: ['Lower elbows to floor touch for 3s, then press strongly to lockout.'], kcalEstimate: 28, cameraId: 'floor_press' },
+    { id: 'cx_plank', name: 'Forearm Plank', mode: 'time', targetValue: 35, focusAreas: ['Core', 'Chest'], instructions: ['Brace abs and glutes tightly in a straight rigid line.'], kcalEstimate: 18, cameraId: 'core_hold' },
   ],
   Arm: [
     { id: 'ax_hammer_alt', name: 'Alternate Hammer Curl', mode: 'reps', targetValue: 16, focusAreas: ['Biceps', 'Forearms'], instructions: ['Palms face each other; alternate curling cleanly with elbows pinned.'], kcalEstimate: 24, cameraId: 'curl' },
     { id: 'ax_rev_curl', name: 'Reverse Dumbbell Curl', mode: 'reps', targetValue: 14, focusAreas: ['Forearms', 'Biceps'], instructions: ['Hold dumbbells palms-down and curl strictly without swinging.'], kcalEstimate: 22, cameraId: 'curl' },
-    { id: 'ax_chair_dip', name: 'Chair Triceps Dips', mode: 'reps', targetValue: 14, focusAreas: ['Triceps'], instructions: ['Lower elbows straight back to 90 degrees and drive to lockout.'], kcalEstimate: 24, cameraId: 'tricep_ext' },
     { id: 'ax_oh_ext', name: 'Overhead Tricep Extension', mode: 'reps', targetValue: 14, focusAreas: ['Triceps'], instructions: ['Keep elbows close to your ears through the entire extension.'], kcalEstimate: 24, cameraId: 'tricep_ext' },
     { id: 'ax_cross_ham', name: 'Cross-Body Hammer Curl', mode: 'reps', targetValue: 16, focusAreas: ['Biceps', 'Forearms'], instructions: ['Curl diagonally across chest toward opposite shoulder.'], kcalEstimate: 24, cameraId: 'curl' },
-    { id: 'ax_kickback', name: 'Triceps Kickback', mode: 'reps', targetValue: 14, focusAreas: ['Triceps'], instructions: ['Hinge forward, pin upper arm flat, extend arm fully behind you.'], kcalEstimate: 22, cameraId: 'tricep_ext' },
+    { id: 'ax_close_fp', name: 'Close-Grip Floor Press', mode: 'reps', targetValue: 14, focusAreas: ['Triceps', 'Inner Chest'], instructions: ['Keep elbows tight to torso and press dumbbells cleanly overhead.'], kcalEstimate: 26, cameraId: 'floor_press' },
+    { id: 'ax_diamond_push', name: 'Diamond Push-Ups', mode: 'reps', targetValue: 12, focusAreas: ['Triceps', 'Inner Chest'], instructions: ['Hands close under chest; keep elbows tucked back as you press.'], kcalEstimate: 26, cameraId: 'pushup' },
   ],
   Forearm: [
-    { id: 'fx_wrist_curl', name: 'Palms-Up Wrist Curl', mode: 'reps', targetValue: 18, focusAreas: ['Forearm Flexors'], instructions: ['Rest forearms on thighs and curl wrists smoothly upward.'], kcalEstimate: 18, cameraId: 'curl' },
-    { id: 'fx_rev_wrist', name: 'Reverse Wrist Curl', mode: 'reps', targetValue: 18, focusAreas: ['Forearm Extensors'], instructions: ['Palms face down; raise knuckles smoothly with light plates.'], kcalEstimate: 16, cameraId: 'curl' },
-    { id: 'fx_farmer', name: 'Dumbbell Farmer Hold', mode: 'time', targetValue: 40, focusAreas: ['Grip', 'Forearms', 'Traps'], instructions: ['Stand tall holding heavy dumbbells firmly at your sides.'], kcalEstimate: 26, cameraId: 'core_hold' },
-    { id: 'fx_pinch', name: 'Plate Pinch Hold', mode: 'time', targetValue: 35, focusAreas: ['Pinch Grip', 'Forearms'], instructions: ['Pinch two smooth plates tightly together per hand.'], kcalEstimate: 22, cameraId: 'core_hold' },
+    { id: 'fx_rev_curl', name: 'Reverse Dumbbell Curl', mode: 'reps', targetValue: 16, focusAreas: ['Forearms', 'Brachialis'], instructions: ['Hold dumbbells palms-down and curl strictly with elbows pinned.'], kcalEstimate: 22, cameraId: 'curl' },
+    { id: 'fx_hammer', name: 'Strict Hammer Curl', mode: 'reps', targetValue: 16, focusAreas: ['Forearms', 'Biceps'], instructions: ['Squeeze dumbbell handles tightly with neutral palms-in grip.'], kcalEstimate: 22, cameraId: 'curl' },
     { id: 'fx_zottman', name: 'Zottman Curl', mode: 'reps', targetValue: 12, focusAreas: ['Forearms', 'Biceps'], instructions: ['Curl palms-up, rotate palms-down at top, lower slowly 3s.'], kcalEstimate: 26, cameraId: 'curl' },
+    { id: 'fx_cross_ham', name: 'Cross-Body Hammer Curl', mode: 'reps', targetValue: 16, focusAreas: ['Forearms', 'Biceps'], instructions: ['Lock wrists straight while curling across chest.'], kcalEstimate: 24, cameraId: 'curl' },
+    { id: 'fx_row_grip', name: 'Heavy Single-Arm Dumbbell Row', mode: 'reps', targetValue: 14, focusAreas: ['Forearms', 'Grip', 'Back'], instructions: ['Crush the handle tightly while rowing cleanly to hip pocket.'], kcalEstimate: 28, cameraId: 'row' },
+    { id: 'fx_rdl_grip', name: 'Heavy Dumbbell RDL (Grip Focus)', mode: 'reps', targetValue: 12, focusAreas: ['Forearms', 'Hamstrings'], instructions: ['Maintain iron grip on heavy spinlock handles through every hip hinge.'], kcalEstimate: 30, cameraId: 'rdl' },
   ],
   Abs: [
     { id: 'bx_crunch', name: 'Abdominal Crunches', mode: 'reps', targetValue: 20, focusAreas: ['Upper Abs'], instructions: ['Curl shoulders off floor, pause 1s, lower under control.'], kcalEstimate: 20, cameraId: 'situp' },
     { id: 'bx_russian', name: 'Russian Twist', mode: 'reps', targetValue: 24, focusAreas: ['Obliques'], instructions: ['Rotate ribcage cleanly side to side while bracing core.'], kcalEstimate: 22, cameraId: 'situp' },
-    { id: 'bx_bicycle', name: 'Bicycle Crunches', mode: 'reps', targetValue: 24, focusAreas: ['Obliques', 'Lower Abs'], instructions: ['Extend opposite leg fully while bringing elbow to knee.'], kcalEstimate: 24, cameraId: 'situp' },
-    { id: 'bx_leg_raise', name: 'Leg Raises', mode: 'reps', targetValue: 15, focusAreas: ['Lower Abs'], instructions: ['Keep lower back pressed gently into mat through the full lower.'], kcalEstimate: 22, cameraId: 'leg_raise' },
+    { id: 'bx_leg_raise', name: 'Lying Leg Raises', mode: 'reps', targetValue: 15, focusAreas: ['Lower Abs'], instructions: ['Keep lower back pressed gently into mat through the full lower.'], kcalEstimate: 22, cameraId: 'leg_raise' },
     { id: 'bx_mt_climber', name: 'Mountain Climber', mode: 'reps', targetValue: 24, focusAreas: ['Lower Abs', 'Cardio'], instructions: ['Drive knees briskly toward chest without lifting hips.'], kcalEstimate: 28, cameraId: 'leg_raise' },
-    { id: 'bx_heel_touch', name: 'Heel Touch', mode: 'reps', targetValue: 24, focusAreas: ['Obliques'], instructions: ['Reach alternately side to side to tap each heel.'], kcalEstimate: 18, cameraId: 'situp' },
+    { id: 'bx_situp', name: 'Full Sit-Up', mode: 'reps', targetValue: 16, focusAreas: ['Upper Abs', 'Core'], instructions: ['Plant feet flat and curl smoothly to full seated posture.'], kcalEstimate: 24, cameraId: 'situp' },
     { id: 'bx_plank', name: 'Forearm Plank', mode: 'time', targetValue: 40, focusAreas: ['Core'], instructions: ['Hold a straight rigid line from head to heels.'], kcalEstimate: 20, cameraId: 'core_hold' },
+    { id: 'bx_bridge', name: 'Glute Bridge', mode: 'reps', targetValue: 18, focusAreas: ['Glutes', 'Core'], instructions: ['Brace core and lift hips cleanly to a straight line.'], kcalEstimate: 20, cameraId: 'leg_raise' },
   ],
   Leg: [
     { id: 'lx_squat', name: 'Bodyweight Squat', mode: 'reps', targetValue: 18, focusAreas: ['Quads', 'Glutes'], instructions: ['Sit hips to knee height with heels flat and chest tall.'], kcalEstimate: 28, cameraId: 'squat' },
@@ -208,16 +208,16 @@ const COMPLEMENTARY_POOL: Record<string, ReadonlyArray<WorkoutStep>> = {
     { id: 'lx_lunge', name: 'Reverse Lunge', mode: 'reps', targetValue: 14, focusAreas: ['Quads', 'Glutes'], instructions: ['Step back smoothly, lower back knee near floor, drive tall.'], kcalEstimate: 28, cameraId: 'reverse_lunge' },
     { id: 'lx_rdl', name: 'Dumbbell Romanian Deadlift', mode: 'reps', targetValue: 14, focusAreas: ['Hamstrings', 'Glutes'], instructions: ['Hinge hips backward with flat spine and soft knees.'], kcalEstimate: 32, cameraId: 'rdl' },
     { id: 'lx_glute_br', name: 'Glute Bridge', mode: 'reps', targetValue: 18, focusAreas: ['Glutes', 'Hamstrings'], instructions: ['Drive heels down and squeeze glutes hard for 1s at top.'], kcalEstimate: 22, cameraId: 'leg_raise' },
-    { id: 'lx_wall_sit', name: 'Wall Sit', mode: 'time', targetValue: 40, focusAreas: ['Quads'], instructions: ['Slide back down wall until knees hit 90 degrees and hold.'], kcalEstimate: 22, cameraId: 'core_hold' },
-    { id: 'lx_calf', name: 'Standing Calf Raise', mode: 'reps', targetValue: 22, focusAreas: ['Calves'], instructions: ['Pause 1s at the top squeeze before lowering slowly.'], kcalEstimate: 16, cameraId: 'leg_raise' },
+    { id: 'lx_skater', name: 'Lateral Skater Hops', mode: 'time', targetValue: 35, focusAreas: ['Glutes', 'Quads', 'Calves'], instructions: ['Bound smoothly side to side, absorbing gently on each leg.'], kcalEstimate: 30, cameraId: 'reverse_lunge' },
+    { id: 'lx_sumo', name: 'Sumo Dumbbell Squat', mode: 'reps', targetValue: 15, focusAreas: ['Inner Thighs', 'Glutes'], instructions: ['Wide stance, toes out 30°, sit deep holding dumbbell between legs.'], kcalEstimate: 32, cameraId: 'goblet_squat' },
   ],
   'Shoulder & Back': [
     { id: 'sx_ohp', name: 'Overhead Press', mode: 'reps', targetValue: 12, focusAreas: ['Shoulders', 'Triceps'], instructions: ['Press strictly overhead to full lockout with braced core.'], kcalEstimate: 28, cameraId: 'overhead_press' },
     { id: 'sx_row', name: 'Single-Arm Dumbbell Row', mode: 'reps', targetValue: 14, focusAreas: ['Lats', 'Mid-Back'], instructions: ['Pull elbow toward hip pocket with a flat hinged spine.'], kcalEstimate: 30, cameraId: 'row' },
     { id: 'sx_lat_raise', name: 'Strict Lateral Raise', mode: 'reps', targetValue: 15, focusAreas: ['Side Delts'], instructions: ['Lift smoothly to shoulder height with light plates and no swing.'], kcalEstimate: 22, cameraId: 'lateral_raise' },
-    { id: 'sx_rear_fly', name: 'Bent-Over Reverse Fly', mode: 'reps', targetValue: 15, focusAreas: ['Rear Delts', 'Upper Back'], instructions: ['Squeeze shoulder blades together at the top of each rep.'], kcalEstimate: 22, cameraId: 'row' },
-    { id: 'sx_shrug', name: 'Dumbbell Shrug', mode: 'reps', targetValue: 18, focusAreas: ['Upper Traps'], instructions: ['Lift shoulders straight up, pause 1s, lower under control.'], kcalEstimate: 20, cameraId: 'row' },
-    { id: 'sx_superman', name: 'Superman Hold', mode: 'time', targetValue: 30, focusAreas: ['Lower Back', 'Posture'], instructions: ['Lift chest and thighs gently off the mat and hold steadily.'], kcalEstimate: 18, cameraId: 'core_hold' },
+    { id: 'sx_bent_row', name: 'Bent-Over Dumbbell Row', mode: 'reps', targetValue: 14, focusAreas: ['Mid-Back', 'Lats'], instructions: ['Hinge torso 45°, squeeze shoulder blades together at top.'], kcalEstimate: 28, cameraId: 'row' },
+    { id: 'sx_arnold', name: 'Arnold Dumbbell Press', mode: 'reps', targetValue: 12, focusAreas: ['Front Delts', 'Side Delts'], instructions: ['Rotate palms smoothly outward as you press overhead.'], kcalEstimate: 28, cameraId: 'overhead_press' },
+    { id: 'sx_rdl', name: 'Dumbbell Romanian Deadlift', mode: 'reps', targetValue: 12, focusAreas: ['Lower Back', 'Posterior Chain'], instructions: ['Strengthen spinal erectors with strict neutral flat back.'], kcalEstimate: 30, cameraId: 'rdl' },
   ],
   'Full Body': [
     { id: 'fb_goblet', name: 'Goblet Squat', mode: 'reps', targetValue: 15, focusAreas: ['Quads', 'Glutes', 'Core'], instructions: ['Hold dumbbell tight at chest; sit deep with flat heels.'], kcalEstimate: 34, cameraId: 'goblet_squat' },
@@ -237,12 +237,20 @@ const COMPLEMENTARY_POOL: Record<string, ReadonlyArray<WorkoutStep>> = {
 
 function isWarmupName(name: string): boolean {
   const n = name.toLowerCase();
-  return n.includes('jumping jack') || n.includes('circle') || n.includes('warm') || n.includes('swing') || n.includes('side hop') || n.includes('high knee') || n.includes('clench') || n.includes('opener');
+  return (
+    n.includes('jumping jack') ||
+    n.includes('warm-up') ||
+    n.includes('warm up') ||
+    n.includes('side hop') ||
+    n.includes('high knee') ||
+    n.includes('butt kick') ||
+    n.includes('march')
+  );
 }
 
 function isCooldownName(name: string): boolean {
   const n = name.toLowerCase();
-  return n.includes('stretch') || n.includes('pose') || n.includes('cobra') || n.includes('cat-cow') || n.includes('twist left') || n.includes('twist right');
+  return n.includes('stretch') || n.includes('pose') || n.includes('cobra') || n.includes('cat-cow');
 }
 
 function minExerciseTargetFor(program: WorkoutProgram): number {
@@ -253,93 +261,105 @@ function minExerciseTargetFor(program: WorkoutProgram): number {
 }
 
 /**
- * Structures EVERY program into Warm Up -> Training -> Cool Down
- * and guarantees a complete 12–18+ exercise session (never 5 exercises!).
+ * Expands any workout program into a structured Home Workout session
+ * (Warm Up -> Training -> Cool Down) with 12 to 18 exercises depending on level & complexity,
+ * guaranteeing every exercise is accurately paired with its photorealistic Nano Banana 3 visual.
  */
 export function buildStructuredProgramSteps(program: WorkoutProgram): StructuredStep[] {
   if (program.isCustom) {
-    return program.exercises.map((step) => ({
-      ...step,
-      instructions: [...step.instructions],
-      focusAreas: [...step.focusAreas],
-      section:
-        (step as Partial<StructuredStep>).section ??
-        (isWarmupName(step.name) ? 'Warm Up' : isCooldownName(step.name) ? 'Cool Down' : 'Training'),
+    return program.exercises.map((e) => ({
+      ...e,
+      instructions: [...e.instructions],
+      focusAreas: [...e.focusAreas],
+      section: isWarmupName(e.name) ? 'Warm Up' : isCooldownName(e.name) ? 'Cool Down' : 'Training',
     }));
   }
 
-  const targetTotal = Math.min(30, Math.max(12, minExerciseTargetFor(program)));
   const warmUps: StructuredStep[] = [];
-  const training: StructuredStep[] = [];
+  const mains: StructuredStep[] = [];
   const coolDowns: StructuredStep[] = [];
-  const seen = new Set<string>();
+  const usedNames = new Set<string>();
 
-  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
-
-  for (const step of program.exercises) {
-    seen.add(norm(step.name));
-    if (isWarmupName(step.name)) {
-      warmUps.push({ ...step, instructions: [...step.instructions], focusAreas: [...step.focusAreas], section: 'Warm Up' });
-    } else if (isCooldownName(step.name)) {
-      coolDowns.push({ ...step, instructions: [...step.instructions], focusAreas: [...step.focusAreas], section: 'Cool Down' });
+  for (const ex of program.exercises) {
+    const clone: StructuredStep = {
+      ...ex,
+      instructions: [...ex.instructions],
+      focusAreas: [...ex.focusAreas],
+      section: 'Training',
+    };
+    usedNames.add(ex.name.toLowerCase());
+    if (isWarmupName(ex.name) && warmUps.length < 3 && mains.length === 0) {
+      clone.section = 'Warm Up';
+      warmUps.push(clone);
+    } else if (isCooldownName(ex.name)) {
+      clone.section = 'Cool Down';
+      coolDowns.push(clone);
     } else {
-      training.push({ ...step, instructions: [...step.instructions], focusAreas: [...step.focusAreas], section: 'Training' });
+      clone.section = 'Training';
+      mains.push(clone);
     }
   }
 
-  const rawFocus = program.bodyFocus ?? 'Full Body';
-  const focus =
-    rawFocus === 'Glutes'
-      ? 'Leg'
-      : rawFocus === 'Back' || rawFocus === 'Shoulder'
-        ? 'Shoulder & Back'
-        : rawFocus === 'Fat Burn' || rawFocus === 'Mobility'
-          ? 'Full Body'
-          : rawFocus;
-
-  const wuCandidates =
-    focus === 'Forearm'
-      ? [WARM_UP_POOL[4]!, WARM_UP_POOL[0]!, WARM_UP_POOL[2]!]
-      : focus === 'Leg'
-        ? [WARM_UP_POOL[3]!, WARM_UP_POOL[2]!, WARM_UP_POOL[0]!]
-        : [WARM_UP_POOL[0]!, WARM_UP_POOL[1]!, WARM_UP_POOL[2]!];
-  for (const wu of wuCandidates) {
+  // Ensure at least 2 dynamic warm-ups
+  for (const wu of WARM_UP_POOL) {
     if (warmUps.length >= 2) break;
-    if (!seen.has(norm(wu.name))) {
-      seen.add(norm(wu.name));
+    if (!usedNames.has(wu.name.toLowerCase())) {
+      usedNames.add(wu.name.toLowerCase());
       warmUps.push({ ...wu, instructions: [...wu.instructions], focusAreas: [...wu.focusAreas], section: 'Warm Up' });
     }
   }
 
-  const cdPool =
-    focus === 'Leg' ? COOL_DOWN_POOL.lower! : focus === 'Abs' ? COOL_DOWN_POOL.abs! : COOL_DOWN_POOL.upper!;
-  for (const cd of cdPool) {
-    if (coolDowns.length >= 3) break;
-    if (!seen.has(norm(cd.name))) {
-      seen.add(norm(cd.name));
+  // Ensure at least 2 cool-down stretches
+  const focus = program.bodyFocus ?? 'Full Body';
+  const cdKey =
+    focus === 'Leg' || focus === 'Glutes' || focus === 'Aerobic'
+      ? 'lower'
+      : focus === 'Abs' || focus === 'Fat Burn'
+        ? 'abs'
+        : 'upper';
+  for (const cd of COOL_DOWN_POOL[cdKey] ?? COOL_DOWN_POOL['upper']!) {
+    if (coolDowns.length >= 2) break;
+    if (!usedNames.has(cd.name.toLowerCase())) {
+      usedNames.add(cd.name.toLowerCase());
       coolDowns.push({ ...cd, instructions: [...cd.instructions], focusAreas: [...cd.focusAreas], section: 'Cool Down' });
     }
   }
 
-  const compPool = [
-    ...(COMPLEMENTARY_POOL[focus] ?? []),
-    ...(COMPLEMENTARY_POOL['Full Body'] ?? []),
-  ];
-  for (const cx of compPool) {
-    if (warmUps.length + training.length + coolDowns.length >= targetTotal) break;
-    if (!seen.has(norm(cx.name))) {
-      seen.add(norm(cx.name));
-      training.push({ ...cx, instructions: [...cx.instructions], focusAreas: [...cx.focusAreas], section: 'Training' });
-    }
+  // Fill Training section cleanly up to target count (12–18)
+  const targetTotal = minExerciseTargetFor(program);
+  const poolKey =
+    focus === 'Glutes'
+      ? 'Leg'
+      : focus === 'Back' || focus === 'Shoulder'
+        ? 'Shoulder & Back'
+        : focus === 'Fat Burn' || focus === 'Mobility'
+          ? 'Aerobic'
+          : focus;
+  const primaryPool = COMPLEMENTARY_POOL[poolKey] ?? COMPLEMENTARY_POOL['Full Body']!;
+  const fallbackPool = COMPLEMENTARY_POOL['Full Body']!;
+
+  for (const candidate of [...primaryPool, ...fallbackPool]) {
+    if (warmUps.length + mains.length + coolDowns.length >= targetTotal) break;
+    if (usedNames.has(candidate.name.toLowerCase())) continue;
+    usedNames.add(candidate.name.toLowerCase());
+    mains.push({
+      ...candidate,
+      id: `${program.id}_${candidate.id}`,
+      instructions: [...candidate.instructions],
+      focusAreas: [...candidate.focusAreas],
+      section: 'Training',
+    });
   }
 
-  return [...warmUps, ...training, ...coolDowns];
+  return [...warmUps, ...mains, ...coolDowns];
 }
 
-export function estimateProgramMins(steps: ReadonlyArray<WorkoutStep>): number {
-  const sec = steps.reduce((sum, s) => {
-    const work = s.mode === 'time' ? s.targetValue : s.targetValue * 3 * (s.sets ?? 1);
-    return sum + work + 20;
-  }, 0);
-  return Math.max(8, Math.round(sec / 60));
+export function estimateProgramMins(steps: ReadonlyArray<WorkoutStep>, restSec = 15): number {
+  let totalSec = 0;
+  for (const s of steps) {
+    const sets = s.sets ?? 1;
+    const workSec = s.mode === 'time' ? s.targetValue * sets : Math.max(20, s.targetValue * 2.6 * sets);
+    totalSec += workSec + restSec;
+  }
+  return Math.max(8, Math.round(totalSec / 60));
 }

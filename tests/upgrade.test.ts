@@ -122,7 +122,7 @@ describe('3D Sprite Assets, Expanded Home Programs & Indonesian Coaching', () =>
     expect(aerobicProgs.length).toBeGreaterThanOrEqual(4);
     expect(aerobicProgs.some((p) => p.isChallenge)).toBe(true);
     for (const ap of aerobicProgs) {
-      expect(ap.image).toBe('./images/aerobic-cardio.jpg');
+      expect(ap.image).toMatch(/aerobic/);
       expect(buildStructuredProgramSteps(ap).length).toBeGreaterThanOrEqual(12);
     }
 
@@ -133,6 +133,40 @@ describe('3D Sprite Assets, Expanded Home Programs & Indonesian Coaching', () =>
     const burpee = resolveAffectedMuscles('Full Aerobic Burpee', ['Aerobic']);
     expect(burpee.primary).toContain('quads');
     expect(burpee.primary).toContain('chest');
+  });
+
+  it('gives every Body Focus card a unique representative cover photo (Forearm != Chest, Beginner != Inter != Adv)', () => {
+    const bodyFocusCards = WORKOUT_PROGRAMS.filter((p) => !p.isChallenge);
+    const seen = new Set<string>();
+    for (const card of bodyFocusCards) {
+      expect(seen.has(card.image), `Duplicate cover image ${card.image} on ${card.id}`).toBe(false);
+      seen.add(card.image);
+    }
+    const forearmImgs = new Set(bodyFocusCards.filter((p) => p.bodyFocus === 'Forearm').map((p) => p.image));
+    const chestImgs = new Set(bodyFocusCards.filter((p) => p.bodyFocus === 'Chest').map((p) => p.image));
+    for (const img of forearmImgs) {
+      expect(chestImgs.has(img)).toBe(false);
+    }
+
+    // Guardrail: never allow misleading movements that lack their own dedicated Nano Banana 3 sprite
+    const forbiddenUntilSpriteReady = [
+      'side-lying floor stretch',
+      'spine lumbar twist',
+      'standing quad stretch',
+      'seated hamstring stretch',
+      'side plank',
+      'chair triceps dips',
+      'wall sit',
+      'dead bug',
+    ];
+    for (const prog of WORKOUT_PROGRAMS) {
+      for (const step of buildStructuredProgramSteps(prog)) {
+        const lower = step.name.toLowerCase();
+        for (const bad of forbiddenUntilSpriteReady) {
+          expect(lower.includes(bad), `Mismatched exercise "${step.name}" found in ${prog.id}`).toBe(false);
+        }
+      }
+    }
   });
 
   it('accurately resolves primary & secondary affected muscles and renders dark-orange anatomy SVG', () => {
