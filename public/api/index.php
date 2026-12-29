@@ -100,6 +100,59 @@ function readBodyJson(): array {
     return $decoded;
 }
 
+function withFileLock(string $lockName, callable $fn) {
+    global $DATA_DIR;
+    $safe = preg_replace('/[^a-zA-Z0-9._-]/', '_', $lockName) ?? 'default';
+    $lockPath = $DATA_DIR . '/.' . $safe . '.lock';
+    $fp = @fopen($lockPath, 'c+');
+    if ($fp) {
+        @flock($fp, LOCK_EX);
+    }
+    try {
+        return $fn();
+    } finally {
+        if ($fp) {
+            @flock($fp, LOCK_UN);
+            @fclose($fp);
+        }
+    }
+}
+
+function checkAuthRateLimit(string $action, int $maxAttempts = 20, int $windowSec = 900): void {
+    global $DATA_DIR;
+    $ip = (string)($_SERVER['REMOTE_ADDR'] ?? 'unknown');
+    $key = hash('sha256', $action . '|' . $ip);
+    $rateFile = $DATA_DIR . '/.ratelimit.json';
+    $now = time();
+
+    $blocked = withFileLock('ratelimit', function () use ($rateFile, $key, $now, $maxAttempts, $windowSec): bool {
+        $data = readJsonFile($rateFile);
+        if (!is_array($data)) $data = [];
+
+        // Prune stale buckets
+        foreach ($data as $k => $stamps) {
+            if (!is_array($stamps)) { unset($data[$k]); continue; }
+            $fresh = array_values(array_filter($stamps, fn($t) => is_int($t) && ($now - $t) < $windowSec));
+            if (count($fresh) === 0) unset($data[$k]);
+            else $data[$k] = $fresh;
+        }
+
+        $bucket = $data[$key] ?? [];
+        if (count($bucket) >= $maxAttempts) {
+            writeJsonAtomic($rateFile, $data);
+            return true;
+        }
+        $bucket[] = $now;
+        $data[$key] = $bucket;
+        writeJsonAtomic($rateFile, $data);
+        return false;
+    });
+
+    if ($blocked) {
+        sendJson(429, ['error' => 'Too many attempts. Please wait a few minutes and try again.']);
+    }
+}
+
 function loadUsersDb(): array {
     global $USERS_FILE;
     $db = readJsonFile($USERS_FILE);
@@ -148,6 +201,7 @@ function signToken(array $user, string $secretHex): string {
         'sub' => $user['id'],
         'username' => $user['username'],
         'displayName' => $user['displayName'],
+        'tv' => (int)($user['tokenVersion'] ?? 1),
         'iat' => $now,
         'exp' => $now + TOKEN_TTL_SEC * 1000,
     ], JSON_UNESCAPED_SLASHES));
@@ -187,8 +241,11 @@ function getBearerToken(): ?string {
 function authenticateRequest(array $usersDb): ?array {
     $decoded = verifyToken(getBearerToken(), $usersDb['jwtSecret']);
     if (!$decoded) return null;
+    $tokenTv = (int)($decoded['tv'] ?? 1);
     foreach ($usersDb['users'] as $u) {
         if (($u['id'] ?? '') === $decoded['sub']) {
+            $userTv = (int)($u['tokenVersion'] ?? 1);
+            if ($tokenTv !== $userTv) return null;
             return isApproved($u) ? $u : null;
         }
     }
@@ -271,10 +328,36 @@ function mergeStates(?array $existing, array $incoming): array {
     $history = array_values($historyMap);
     usort($history, fn($a, $b) => strcmp((string)($b['createdAtISO'] ?? ''), (string)($a['createdAtISO'] ?? '')));
 
+    $baseProf = is_array($base['profile'] ?? null) ? $base['profile'] : null;
+    $inProf = (array_key_exists('profile', $incoming) && is_array($incoming['profile'])) ? $incoming['profile'] : null;
+    $mergedProf = $inProf ?? $baseProf;
+    if ($baseProf !== null && $inProf !== null) {
+        $baseTs = (string)($baseProf['updatedAtISO'] ?? '');
+        $inTs = (string)($inProf['updatedAtISO'] ?? '');
+        $mergedProf = ($inTs >= $baseTs) ? $inProf : $baseProf;
+
+        $chProg = is_array($baseProf['challengeProgress'] ?? null) ? $baseProf['challengeProgress'] : [];
+        foreach (($inProf['challengeProgress'] ?? []) as $cid => $day) {
+            $chProg[$cid] = max((int)($chProg[$cid] ?? 1), (int)$day);
+        }
+        $mergedProf['challengeProgress'] = $chProg;
+
+        $cpMap = [];
+        foreach (($baseProf['customPrograms'] ?? []) as $cp) {
+            if (is_array($cp) && isset($cp['id'])) $cpMap[$cp['id']] = $cp;
+        }
+        foreach (($inProf['customPrograms'] ?? []) as $cp) {
+            if (!is_array($cp) || !isset($cp['id'])) continue;
+            $prev = $cpMap[$cp['id']] ?? null;
+            if (!$prev || ((string)($cp['updatedAtISO'] ?? '') >= (string)($prev['updatedAtISO'] ?? ''))) {
+                $cpMap[$cp['id']] = $cp;
+            }
+        }
+        $mergedProf['customPrograms'] = array_values($cpMap);
+    }
+
     return [
-        'profile' => array_key_exists('profile', $incoming) && $incoming['profile'] !== null
-            ? $incoming['profile']
-            : ($base['profile'] ?? null),
+        'profile' => $mergedProf,
         'dayLogs' => (object)$dayLogs,
         'runs' => $runs,
         'weightLogs' => $weights,
@@ -448,6 +531,7 @@ if ($method === 'GET' && ($route === 'health' || $route === '')) {
 }
 
 if ($method === 'POST' && $route === 'auth/register') {
+    checkAuthRateLimit('register', 10, 900);
     $body = readBodyJson();
     $username = strtolower(trim((string)($body['username'] ?? '')));
     $displayName = trim((string)($body['displayName'] ?? ''));
@@ -463,37 +547,46 @@ if ($method === 'POST' && $route === 'auth/register') {
     if (strlen($password) < 6 || strlen($password) > 72) {
         sendJson(400, ['error' => 'Password must be at least 6 characters.']);
     }
-    foreach ($usersDb['users'] as $u) {
-        if (($u['username'] ?? '') === $username) {
-            sendJson(409, ['error' => 'That username is already taken.']);
+
+    $result = withFileLock('users', function () use ($USERS_FILE, $username, $displayName, $password): array {
+        $db = loadUsersDb();
+        foreach ($db['users'] as $u) {
+            if (($u['username'] ?? '') === $username) {
+                return ['status' => 409, 'body' => ['error' => 'That username is already taken.']];
+            }
         }
-    }
+        $isFirst = count($db['users']) === 0;
+        $user = [
+            'id' => 'usr_' . bin2hex(random_bytes(8)),
+            'username' => $username,
+            'displayName' => $displayName,
+            'passwordHash' => password_hash($password, PASSWORD_DEFAULT),
+            'role' => $isFirst ? 'admin' : 'user',
+            'status' => $isFirst ? 'approved' : 'pending',
+            'tokenVersion' => 1,
+            'createdAtISO' => gmdate('Y-m-d\TH:i:s.000\Z'),
+        ];
+        $db['users'][] = $user;
+        writeJsonAtomic($USERS_FILE, $db);
 
-    $isFirst = count($usersDb['users']) === 0;
-    $user = [
-        'id' => 'usr_' . bin2hex(random_bytes(8)),
-        'username' => $username,
-        'displayName' => $displayName,
-        'passwordHash' => password_hash($password, PASSWORD_DEFAULT),
-        'role' => $isFirst ? 'admin' : 'user',
-        'status' => $isFirst ? 'approved' : 'pending',
-        'createdAtISO' => gmdate('Y-m-d\TH:i:s.000\Z'),
-    ];
-    $usersDb['users'][] = $user;
-    writeJsonAtomic($USERS_FILE, $usersDb);
-
-    if (!isApproved($user)) {
-        sendJson(200, [
-            'ok' => true,
-            'pending' => true,
-            'message' => 'Account created. Ask admin to approve it.',
-        ]);
-    }
-    $token = signToken($user, $usersDb['jwtSecret']);
-    sendJson(200, ['ok' => true, 'token' => $token, 'user' => publicUser($user)]);
+        if (!isApproved($user)) {
+            return [
+                'status' => 200,
+                'body' => [
+                    'ok' => true,
+                    'pending' => true,
+                    'message' => 'Account created. Ask admin to approve it.',
+                ],
+            ];
+        }
+        $token = signToken($user, $db['jwtSecret']);
+        return ['status' => 200, 'body' => ['ok' => true, 'token' => $token, 'user' => publicUser($user)]];
+    });
+    sendJson($result['status'], $result['body']);
 }
 
 if ($method === 'POST' && $route === 'auth/login') {
+    checkAuthRateLimit('login', 20, 900);
     $body = readBodyJson();
     $username = strtolower(trim((string)($body['username'] ?? '')));
     $password = (string)($body['password'] ?? '');
@@ -529,15 +622,20 @@ if ($method === 'POST' && $route === 'auth/password') {
     if (strlen($np) < 6 || strlen($np) > 72) {
         sendJson(400, ['error' => 'Password must be at least 6 characters.']);
     }
-    foreach ($usersDb['users'] as &$u) {
-        if ($u['id'] === $user['id']) {
-            $u['passwordHash'] = password_hash($np, PASSWORD_DEFAULT);
-            break;
+    $newToken = withFileLock('users', function () use ($USERS_FILE, $user, $np): ?string {
+        $db = loadUsersDb();
+        foreach ($db['users'] as &$u) {
+            if ($u['id'] === $user['id']) {
+                $u['passwordHash'] = password_hash($np, PASSWORD_DEFAULT);
+                $u['tokenVersion'] = ((int)($u['tokenVersion'] ?? 1)) + 1;
+                writeJsonAtomic($USERS_FILE, $db);
+                return signToken($u, $db['jwtSecret']);
+            }
         }
-    }
-    unset($u);
-    writeJsonAtomic($USERS_FILE, $usersDb);
-    sendJson(200, ['ok' => true]);
+        unset($u);
+        return null;
+    });
+    sendJson(200, ['ok' => true, 'token' => $newToken]);
 }
 
 if ($method === 'GET' && $route === 'admin/users') {
@@ -556,47 +654,54 @@ if ($method === 'POST' && str_starts_with($route, 'admin/')) {
     $admin = requireAdmin($usersDb);
     $body = readBodyJson();
     $targetId = (string)($body['id'] ?? '');
-    $targetIdx = null;
-    foreach ($usersDb['users'] as $i => $u) {
-        if (($u['id'] ?? '') === $targetId) { $targetIdx = $i; break; }
-    }
-    if ($targetIdx === null) sendJson(404, ['error' => 'User not found.']);
 
-    if ($route === 'admin/approve') {
-        $usersDb['users'][$targetIdx]['status'] = 'approved';
-        writeJsonAtomic($USERS_FILE, $usersDb);
-        sendJson(200, ['ok' => true]);
-    }
-    if ($route === 'admin/reject') {
-        if ($targetId === $admin['id']) sendJson(400, ['error' => 'Cannot remove yourself.']);
-        array_splice($usersDb['users'], $targetIdx, 1);
-        writeJsonAtomic($USERS_FILE, $usersDb);
-        sendJson(200, ['ok' => true]);
-    }
-    if ($route === 'admin/update') {
-        if (isset($body['username']) && $body['username'] !== '') {
-            $nu = strtolower(trim((string)$body['username']));
-            if (!validateUsername($nu)) sendJson(400, ['error' => 'Invalid username.']);
-            foreach ($usersDb['users'] as $i => $u) {
-                if ($i !== $targetIdx && ($u['username'] ?? '') === $nu) {
-                    sendJson(409, ['error' => 'Username already taken.']);
+    $result = withFileLock('users', function () use ($USERS_FILE, $route, $admin, $body, $targetId): array {
+        $db = loadUsersDb();
+        $targetIdx = null;
+        foreach ($db['users'] as $i => $u) {
+            if (($u['id'] ?? '') === $targetId) { $targetIdx = $i; break; }
+        }
+        if ($targetIdx === null) return ['status' => 404, 'body' => ['error' => 'User not found.']];
+
+        if ($route === 'admin/approve') {
+            $db['users'][$targetIdx]['status'] = 'approved';
+            writeJsonAtomic($USERS_FILE, $db);
+            return ['status' => 200, 'body' => ['ok' => true]];
+        }
+        if ($route === 'admin/reject') {
+            if ($targetId === $admin['id']) return ['status' => 400, 'body' => ['error' => 'Cannot remove yourself.']];
+            array_splice($db['users'], $targetIdx, 1);
+            writeJsonAtomic($USERS_FILE, $db);
+            return ['status' => 200, 'body' => ['ok' => true]];
+        }
+        if ($route === 'admin/update') {
+            if (isset($body['username']) && $body['username'] !== '') {
+                $nu = strtolower(trim((string)$body['username']));
+                if (!validateUsername($nu)) return ['status' => 400, 'body' => ['error' => 'Invalid username.']];
+                foreach ($db['users'] as $i => $u) {
+                    if ($i !== $targetIdx && ($u['username'] ?? '') === $nu) {
+                        return ['status' => 409, 'body' => ['error' => 'Username already taken.']];
+                    }
                 }
+                $db['users'][$targetIdx]['username'] = $nu;
             }
-            $usersDb['users'][$targetIdx]['username'] = $nu;
+            if (isset($body['displayName']) && $body['displayName'] !== '') {
+                $dn = trim((string)$body['displayName']);
+                if ($dn === '' || strlen($dn) > 32) return ['status' => 400, 'body' => ['error' => 'Invalid display name.']];
+                $db['users'][$targetIdx]['displayName'] = $dn;
+            }
+            if (isset($body['newPassword']) && $body['newPassword'] !== '') {
+                $np = (string)$body['newPassword'];
+                if (strlen($np) < 6 || strlen($np) > 72) return ['status' => 400, 'body' => ['error' => 'Password must be at least 6 characters.']];
+                $db['users'][$targetIdx]['passwordHash'] = password_hash($np, PASSWORD_DEFAULT);
+                $db['users'][$targetIdx]['tokenVersion'] = ((int)($db['users'][$targetIdx]['tokenVersion'] ?? 1)) + 1;
+            }
+            writeJsonAtomic($USERS_FILE, $db);
+            return ['status' => 200, 'body' => ['ok' => true, 'user' => publicUser($db['users'][$targetIdx])]];
         }
-        if (isset($body['displayName']) && $body['displayName'] !== '') {
-            $dn = trim((string)$body['displayName']);
-            if ($dn === '' || strlen($dn) > 32) sendJson(400, ['error' => 'Invalid display name.']);
-            $usersDb['users'][$targetIdx]['displayName'] = $dn;
-        }
-        if (isset($body['newPassword']) && $body['newPassword'] !== '') {
-            $np = (string)$body['newPassword'];
-            if (strlen($np) < 6 || strlen($np) > 72) sendJson(400, ['error' => 'Password must be at least 6 characters.']);
-            $usersDb['users'][$targetIdx]['passwordHash'] = password_hash($np, PASSWORD_DEFAULT);
-        }
-        writeJsonAtomic($USERS_FILE, $usersDb);
-        sendJson(200, ['ok' => true, 'user' => publicUser($usersDb['users'][$targetIdx])]);
-    }
+        return ['status' => 404, 'body' => ['error' => 'API route not found.']];
+    });
+    sendJson($result['status'], $result['body']);
 }
 
 if ($route === 'state') {
@@ -609,9 +714,12 @@ if ($route === 'state') {
     }
     if ($method === 'PUT' || $method === 'POST') {
         $incoming = readBodyJson();
-        $existing = readJsonFile($filePath);
-        $merged = mergeStates($existing, $incoming);
-        writeJsonAtomic($filePath, $merged);
+        $merged = withFileLock('state_' . (string)$user['id'], function () use ($filePath, $incoming): array {
+            $existing = readJsonFile($filePath);
+            $next = mergeStates($existing, $incoming);
+            writeJsonAtomic($filePath, $next);
+            return $next;
+        });
         sendJson(200, ['ok' => true, 'updatedAtISO' => $merged['updatedAtISO'], 'state' => $merged]);
     }
 }

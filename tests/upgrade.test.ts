@@ -207,5 +207,58 @@ describe('3D Sprite Assets, Expanded Home Programs & Indonesian Coaching', () =>
     expect(svgEn).toContain('Primary');
     setLang('id');
   });
+
+  it('escapes HTML safely, routes APK voice via SaitamaAndroid TTS bridge, and merges offline/online profiles safely', async () => {
+    const { escapeHtml } = await import('../src/ui/utils/html');
+    expect(escapeHtml('<img src=x onerror="alert(1)">')).toBe(
+      '&lt;img src=x onerror=&quot;alert(1)&quot;&gt;',
+    );
+
+    const { VoiceCoach } = await import('../src/audio/voiceCoach');
+    const spoken: Array<{ text: string; lang: string; rate: number; interrupt: boolean }> = [];
+    const prevWindow = (globalThis as unknown as { window?: unknown }).window;
+    (globalThis as unknown as { window: unknown }).window = {
+      SaitamaAndroid: {
+        speak: (text: string, lang: string, rate: number, interrupt: boolean) => {
+          spoken.push({ text, lang, rate, interrupt });
+        },
+        stopSpeech: () => {},
+      },
+    };
+    try {
+      setLang('id');
+      const vc = new VoiceCoach();
+      vc.speakImmediate('Voice guide on.');
+      expect(spoken.length).toBe(1);
+      expect(spoken[0]?.lang).toBe('id');
+      expect(spoken[0]?.text).toBe('Panduan suara aktif.');
+    } finally {
+      (globalThis as unknown as { window?: unknown }).window = prevWindow;
+    }
+
+    const { mergeClientState } = await import('../src/storage/syncClient');
+    const { CoachStore } = await import('../src/storage/db');
+    const baseProf = await new CoachStore().getProfile();
+    const localProf = {
+      ...baseProf,
+      heightCm: 174,
+      challengeProgress: { aerobic_28: 6 },
+      updatedAtISO: '2026-12-29T10:00:00.000Z',
+    };
+    const remoteProf = {
+      ...baseProf,
+      heightCm: 165,
+      challengeProgress: { aerobic_28: 3, fullbody_28: 9 },
+      updatedAtISO: '2026-12-29T08:00:00.000Z',
+    };
+    const merged = mergeClientState(
+      { profile: localProf, dayLogs: {}, runs: [], weightLogs: [], workoutHistory: [] },
+      { profile: remoteProf, dayLogs: {}, runs: [], weightLogs: [], workoutHistory: [] },
+    );
+    expect(merged.profile?.heightCm).toBe(174);
+    expect(merged.profile?.challengeProgress?.['aerobic_28']).toBe(6);
+    expect(merged.profile?.challengeProgress?.['fullbody_28']).toBe(9);
+  });
 });
+
 

@@ -2091,22 +2091,6 @@ p {
   display: block;
 }
 
-@media (min-width: 640px) {
-  .hw-preview-wide {
-    min-height: 320px;
-  }
-  .hw-focus-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-  }
-  .builder-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-  }
-}
-
 .hw-focus-grid,
 .builder-grid {
   display: flex;
@@ -2115,10 +2099,14 @@ p {
 }
 
 @media (min-width: 640px) {
+  .hw-preview-wide {
+    min-height: 320px;
+  }
   .hw-focus-grid,
   .builder-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
   }
 }
 
@@ -2140,18 +2128,105 @@ p {
 }
 
 /* =====================================================================
- * 2D Cartoon Thumbnails & Dark-Orange Affected Muscle Anatomy Diagram
+ * Pro Mobile UX, Accessibility, Touch Targets & Dark Mode Polish
  * ===================================================================== */
 
-.hw-ex-cartoon-thumb {
-  width: 78px;
-  height: 54px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: #ffffff;
-  flex-shrink: 0;
-  display: block;
+body.modal-open {
+  overflow: hidden;
+  overscroll-behavior: contain;
 }
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.pw-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.pw-input-wrap .input {
+  width: 100%;
+  padding-right: 68px;
+}
+
+.pw-toggle-btn {
+  position: absolute;
+  right: 6px;
+  min-height: 34px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-alt);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* Standardize minimum 44px mobile touch targets */
+.top-bar .btn-sm,
+.pill-tab,
+.hw-focus-grid .btn-sm,
+#cb-lib-list .btn-sm {
+  min-height: 42px;
+}
+
+/* Subtle right fade cue on horizontally scrollable pill strips */
+.scroll-strip {
+  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 92%, transparent 100%);
+  mask-image: linear-gradient(to right, #000 0%, #000 92%, transparent 100%);
+  padding-right: 16px;
+}
+
+/* High-contrast Dark Mode polish */
+:root[data-theme='dark'] .accent-text {
+  color: #60a5fa;
+}
+
+:root[data-theme='dark'] .top-pill,
+:root[data-theme='dark'] .header-stat-pill {
+  background: rgba(96, 165, 250, 0.2);
+  color: #dbeafe;
+  border: 1px solid rgba(96, 165, 250, 0.35);
+}
+
+:root[data-theme='dark'] .goal-day-circle.is-today {
+  background: rgba(59, 130, 246, 0.28);
+  color: #eff6ff;
+  border-color: #60a5fa;
+}
+
+:root[data-theme='dark'] .hw-ex-sprite-thumb {
+  filter: brightness(0.92) contrast(1.03);
+  border-color: rgba(148, 163, 184, 0.22);
+}
+
+/* Non-blocking Service Worker update banner */
+.sw-update-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--nav-h, 66px) + env(safe-area-inset-bottom, 0px) + 12px);
+  transform: translateX(-50%);
+  z-index: 120;
+  width: min(calc(100% - 24px), 420px);
+  background: #0f172a;
+  color: #f8fafc;
+  border: 1px solid rgba(96, 165, 250, 0.45);
+  border-radius: 14px;
+  padding: 10px 14px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+}
+
+/* =====================================================================
+ * Dark-Orange Affected Muscle Anatomy Diagram
+ * ===================================================================== */
 
 .hw-anatomy-card {
   background: #14171c;

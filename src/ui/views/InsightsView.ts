@@ -3,15 +3,18 @@ import { generateSundayReport } from '../../domain/report';
 import { addDaysISO, getMondayOfWeekISO } from '../../domain/schedule';
 import type { WeightEntry } from '../../domain/types';
 import { calculateBmi } from '../../domain/workouts';
+import { getLang } from '../../i18n/translations';
+import type { LeaderboardResponse } from '../../storage/syncClient';
 import type { AppContext } from '../context';
+import { escapeHtml } from '../utils/html';
 
 function renderGoalBar(label: string, current: number, target: number, unit: string): string {
   const pct = Math.min(100, Math.round((current / target) * 100));
   return `
     <div class="progress-item">
       <div class="row-between small">
-        <strong>${label}</strong>
-        <span class="tabular muted">${current} / ${target} ${unit} (${pct}%)</span>
+        <strong>${escapeHtml(label)}</strong>
+        <span class="tabular muted">${current} / ${target} ${escapeHtml(unit)} (${pct}%)</span>
       </div>
       <div class="progress-track" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100">
         <div class="progress-fill" style="width:${pct}%"></div>
@@ -24,7 +27,7 @@ function renderWeightSvg(entries: WeightEntry[], fallbackKg: number): string {
   const pts =
     entries.length > 0
       ? entries.slice(-10)
-      : [{ dateISO: 'Today', weightKg: fallbackKg, updatedAtISO: '' }];
+      : [{ dateISO: getLang() === 'id' ? 'Hari Ini' : 'Today', weightKg: fallbackKg, updatedAtISO: '' }];
   const width = 460;
   const height = 130;
   const padL = 34;
@@ -43,7 +46,7 @@ function renderWeightSvg(entries: WeightEntry[], fallbackKg: number): string {
     const x =
       pts.length === 1 ? padL + plotW * 0.5 : padL + (i / (pts.length - 1)) * plotW;
     const y = padT + plotH - ((p.weightKg - minW) / span) * plotH;
-    return { x, y, label: p.dateISO.slice(5) || p.dateISO, kg: p.weightKg };
+    return { x, y, label: p.dateISO.length >= 10 ? p.dateISO.slice(5) : p.dateISO, kg: p.weightKg };
   });
 
   const poly = coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
@@ -52,7 +55,7 @@ function renderWeightSvg(entries: WeightEntry[], fallbackKg: number): string {
       (c) => `
       <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="4" class="chart-bar" />
       <text x="${c.x.toFixed(1)}" y="${(c.y - 7).toFixed(1)}" text-anchor="middle" class="chart-val">${c.kg.toFixed(1)}</text>
-      <text x="${c.x.toFixed(1)}" y="${height - 5}" text-anchor="middle" class="chart-lbl">${c.label}</text>
+      <text x="${c.x.toFixed(1)}" y="${height - 5}" text-anchor="middle" class="chart-lbl">${escapeHtml(c.label)}</text>
     `,
     )
     .join('');
@@ -98,7 +101,7 @@ function renderWeeklySvgChart(
         <g>
           <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${barH.toFixed(1)}" class="chart-bar" />
           <text x="${(x + barW / 2).toFixed(1)}" y="${(y - 4).toFixed(1)}" text-anchor="middle" class="chart-val">${valText}</text>
-          <text x="${(x + barW / 2).toFixed(1)}" y="${height - 5}" text-anchor="middle" class="chart-lbl">${pt.label}</text>
+          <text x="${(x + barW / 2).toFixed(1)}" y="${height - 5}" text-anchor="middle" class="chart-lbl">${escapeHtml(pt.label)}</text>
         </g>
       `;
     })
@@ -114,13 +117,12 @@ function renderWeeklySvgChart(
   `;
 }
 
-import type { LeaderboardResponse } from '../../storage/syncClient';
-
 function renderTogetherSection(
   board: LeaderboardResponse | null,
   signedIn: boolean,
   available: boolean,
   loading: boolean,
+  isId: boolean,
 ): string {
   if (!available) return '';
   if (!signedIn) {
@@ -128,20 +130,24 @@ function renderTogetherSection(
       <div class="panel stack-sm">
         <div class="row-between">
           <div>
-            <div class="kicker">Together — Overall Progress</div>
-            <h2 style="margin:0">Push Each Other</h2>
+            <div class="kicker">${isId ? 'Latihan Bersama — Progres Tim' : 'Together — Overall Progress'}</div>
+            <h2 style="margin:0">${isId ? 'Saling Semangati' : 'Push Each Other'}</h2>
           </div>
-          <button id="btn-together-signin" class="btn btn-primary btn-sm">Sign In</button>
+          <button id="btn-together-signin" class="btn btn-primary btn-sm">${isId ? 'Masuk' : 'Sign In'}</button>
         </div>
-        <p class="small muted" style="margin:0">Sign in with your own account so both of you see each other's weekly sessions, streaks, and Saitama goal progress side by side.</p>
+        <p class="small muted" style="margin:0">${
+          isId
+            ? 'Masuk dengan akun masing-masing agar progres mingguan, streak, dan target kalian tampil berdampingan.'
+            : "Sign in with your own account so both of you see each other's weekly sessions, streaks, and Saitama goal progress side by side."
+        }</p>
       </div>
     `;
   }
   if (loading && !board) {
     return `
       <div class="panel stack-sm">
-        <div class="kicker">Together — Overall Progress</div>
-        <p class="small muted" style="margin:0">Loading partner progress...</p>
+        <div class="kicker">${isId ? 'Latihan Bersama' : 'Together — Overall Progress'}</div>
+        <p class="small muted" style="margin:0">${isId ? 'Memuat progres pasangan...' : 'Loading partner progress...'}</p>
       </div>
     `;
   }
@@ -157,14 +163,14 @@ function renderTogetherSection(
               <span class="member-rank-pill tabular">#${idx + 1}</span>
               <div>
                 <div style="font-weight:800;font-size:15px">
-                  ${m.displayName} ${m.isCurrentUser ? '<span class="small accent-text">(You)</span>' : ''}
+                  ${escapeHtml(m.displayName)} ${m.isCurrentUser ? `<span class="small accent-text">(${isId ? 'Kamu' : 'You'})</span>` : ''}
                 </div>
-                <div class="small muted">@${m.username}${m.lastActiveDateISO ? ` &bull; Last active ${m.lastActiveDateISO}` : ' &bull; Ready to start'}</div>
+                <div class="small muted">@${escapeHtml(m.username)}${m.lastActiveDateISO ? ` &bull; ${isId ? 'Aktif' : 'Last active'} ${escapeHtml(m.lastActiveDateISO)}` : ` &bull; ${isId ? 'Siap mulai' : 'Ready to start'}`}</div>
               </div>
             </div>
             <div style="text-align:right">
               <div class="tabular" style="font-weight:800;font-size:16px">${m.workoutsThisWeek}/${m.weeklyGoalDays}</div>
-              <div class="small muted">this week</div>
+              <div class="small muted">${isId ? 'minggu ini' : 'this week'}</div>
             </div>
           </div>
 
@@ -173,15 +179,15 @@ function renderTogetherSection(
           </div>
 
           <div class="together-stats-row tabular small">
-            <span>Workouts: <strong>${m.totalWorkouts}</strong></span>
-            <span>Streak: <strong>${m.currentStreakDays}d</strong></span>
-            <span>Runs: <strong>${m.totalRunKm} km</strong></span>
+            <span>${isId ? 'Latihan' : 'Workouts'}: <strong>${m.totalWorkouts}</strong></span>
+            <span>Streak: <strong>${m.currentStreakDays}${isId ? 'h' : 'd'}</strong></span>
+            <span>${isId ? 'Lari' : 'Runs'}: <strong>${m.totalRunKm} km</strong></span>
             <span>Kcal: <strong>${m.totalKcal}</strong></span>
-            <span>Goal: <strong>${m.goalReadinessPct}%</strong></span>
+            <span>Target: <strong>${m.goalReadinessPct}%</strong></span>
           </div>
           ${
             m.lastWorkoutTitle
-              ? `<div class="small muted" style="margin-top:4px">Latest: ${m.lastWorkoutTitle}</div>`
+              ? `<div class="small muted" style="margin-top:4px">${isId ? 'Terakhir' : 'Latest'}: ${escapeHtml(m.lastWorkoutTitle)}</div>`
               : ''
           }
         </div>
@@ -193,24 +199,24 @@ function renderTogetherSection(
     <div class="panel stack-sm">
       <div class="row-between">
         <div>
-          <div class="kicker">Together — Overall Dashboard</div>
-          <h2 style="margin:0">Team Progress (${board.team.memberCount} ${board.team.memberCount === 1 ? 'Member' : 'Members'})</h2>
+          <div class="kicker">${isId ? 'Latihan Bersama — Dashboard Tim' : 'Together — Overall Dashboard'}</div>
+          <h2 style="margin:0">${isId ? 'Progres Tim' : 'Team Progress'} (${board.team.memberCount} ${isId ? 'Anggota' : (board.team.memberCount === 1 ? 'Member' : 'Members')})</h2>
         </div>
-        <button id="btn-refresh-together" class="btn btn-sm btn-pill">Refresh</button>
+        <button id="btn-refresh-together" class="btn btn-sm btn-pill">${isId ? 'Muat Ulang' : 'Refresh'}</button>
       </div>
 
       <div class="report-top-3 panel-alt" style="padding:10px 8px">
         <div class="report-top-cell">
           <div style="font-size:19px;font-weight:800" class="tabular">${board.team.combinedWorkouts}</div>
-          <div class="small muted">Combined Workouts</div>
+          <div class="small muted">${isId ? 'Total Latihan' : 'Combined Workouts'}</div>
         </div>
         <div class="report-top-cell">
           <div style="font-size:19px;font-weight:800" class="tabular">${board.team.combinedRunKm} km</div>
-          <div class="small muted">Combined Runs</div>
+          <div class="small muted">${isId ? 'Total Lari' : 'Combined Runs'}</div>
         </div>
         <div class="report-top-cell">
           <div style="font-size:19px;font-weight:800" class="tabular">${board.team.combinedKcal}</div>
-          <div class="small muted">Combined Kcal</div>
+          <div class="small muted">${isId ? 'Total Kcal' : 'Combined Kcal'}</div>
         </div>
       </div>
 
@@ -220,7 +226,11 @@ function renderTogetherSection(
 
       ${
         board.members.length === 1
-          ? `<p class="small muted" style="margin:2px 0 0">Invite your partner to open the app on their phone and tap <strong>Create Account</strong> — their progress will appear right here automatically.</p>`
+          ? `<p class="small muted" style="margin:2px 0 0">${
+              isId
+                ? 'Ajak pasanganmu buka aplikasi dan pilih <strong>Buat Akun</strong> — progresnya akan tampil otomatis di sini.'
+                : 'Invite your partner to open the app on their phone and tap <strong>Create Account</strong> — their progress will appear right here automatically.'
+            }</p>`
           : ''
       }
     </div>
@@ -252,6 +262,7 @@ export function renderInsightsView(
   };
 
   const paint = () => {
+    const isId = getLang() === 'id';
     const ins = computeProgressInsights({
       profile: ctx.profile,
       dayLogs: ctx.dayLogs,
@@ -285,9 +296,9 @@ export function renderInsightsView(
     const bmiInfo = calculateBmi(latestWeight, ctx.profile.heightCm);
     const bmiMarkerPct = Math.max(2, Math.min(98, ((bmiInfo.bmi - 15) / (40 - 15)) * 100));
 
-    // 7-day history strip
+    // 7-day history strip (aligned with HomeView localized day letters)
     const mondayISO = getMondayOfWeekISO(ctx.todayISO);
-    const dayLabels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+    const dayLabels = isId ? ['S', 'S', 'R', 'K', 'J', 'S', 'M'] : ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
     const historyStrip = Array.from({ length: 7 }, (_, i) => {
       const iso = addDaysISO(mondayISO, i);
       const dayNum = Number(iso.slice(8, 10));
@@ -309,17 +320,17 @@ export function renderInsightsView(
       <div class="panel stack-sm">
         <div class="row-between">
           <div>
-            <div class="kicker">Report & Progress Insights</div>
-            <h1 style="margin:0">Report</h1>
+            <div class="kicker">${isId ? 'Laporan & Wawasan Progres' : 'Report & Progress Insights'}</div>
+            <h1 style="margin:0">${isId ? 'Laporan' : 'Report'}</h1>
           </div>
           <div class="row">
-            <button id="tab-dashboard" class="btn btn-sm btn-pill ${subTab === 'dashboard' ? 'btn-active' : ''}">Dashboard</button>
-            <button id="tab-report" class="btn btn-sm btn-pill ${subTab === 'report' ? 'btn-active' : ''}">Sunday Report</button>
+            <button id="tab-dashboard" class="btn btn-sm btn-pill ${subTab === 'dashboard' ? 'btn-active' : ''}">${isId ? 'Ringkasan' : 'Dashboard'}</button>
+            <button id="tab-report" class="btn btn-sm btn-pill ${subTab === 'report' ? 'btn-active' : ''}">${isId ? 'Laporan Mingguan' : 'Sunday Report'}</button>
           </div>
         </div>
         <div class="row-between small muted">
-          <span>Account: <strong>${sync.available ? (sync.signedIn && sync.user ? `${sync.user.displayName} (@${sync.user.username})` : 'Not signed in — Sign in in Settings') : 'Local Device Storage'}</strong></span>
-          ${sync.available && sync.signedIn ? '<button id="btn-sync-now" class="btn btn-sm btn-pill">Sync Now</button>' : '<button id="btn-open-sync-settings" class="btn btn-sm btn-pill">Account</button>'}
+          <span>${isId ? 'Akun' : 'Account'}: <strong>${sync.available ? (sync.signedIn && sync.user ? `${escapeHtml(sync.user.displayName)} (@${escapeHtml(sync.user.username)})` : (isId ? 'Belum masuk — Masuk di Pengaturan' : 'Not signed in — Sign in in Settings')) : (isId ? 'Penyimpanan Lokal Perangkat' : 'Local Device Storage')}</strong></span>
+          ${sync.available && sync.signedIn ? `<button id="btn-sync-now" class="btn btn-sm btn-pill">${isId ? 'Sinkron' : 'Sync Now'}</button>` : `<button id="btn-open-sync-settings" class="btn btn-sm btn-pill">${isId ? 'Akun' : 'Account'}</button>`}
         </div>
       </div>
     `;
@@ -339,15 +350,15 @@ export function renderInsightsView(
           <div class="panel stack-sm">
             <div class="row-between">
               <div>
-                <div class="kicker">Shareable Sunday Summary</div>
-                <h2>Week ${report.weekStartISO} to ${report.weekEndISO}</h2>
+                <div class="kicker">${isId ? 'Ringkasan Mingguan Siap Bagikan' : 'Shareable Sunday Summary'}</div>
+                <h2>${isId ? 'Minggu' : 'Week'} ${report.weekStartISO} — ${report.weekEndISO}</h2>
               </div>
               <div class="row">
-                <button id="btn-share-report" class="btn btn-primary btn-sm">Share Report</button>
-                <button id="btn-copy-report" class="btn btn-sm">Copy Text</button>
+                <button id="btn-share-report" class="btn btn-primary btn-sm">${isId ? 'Bagikan' : 'Share Report'}</button>
+                <button id="btn-copy-report" class="btn btn-sm">${isId ? 'Salin Teks' : 'Copy Text'}</button>
               </div>
             </div>
-            <pre class="pre-report">${report.text}</pre>
+            <pre class="pre-report">${escapeHtml(report.text)}</pre>
             <div id="report-status" class="small muted"></div>
           </div>
         </div>
@@ -358,19 +369,19 @@ export function renderInsightsView(
       container.querySelector('#btn-copy-report')?.addEventListener('click', async () => {
         try {
           await navigator.clipboard.writeText(report.text);
-          if (statusEl) statusEl.textContent = 'Report copied to clipboard.';
+          if (statusEl) statusEl.textContent = isId ? 'Laporan disalin ke clipboard.' : 'Report copied to clipboard.';
         } catch {
-          if (statusEl) statusEl.textContent = 'Select and copy the text above manually.';
+          if (statusEl) statusEl.textContent = isId ? 'Salin teks di atas secara manual.' : 'Select and copy the text above manually.';
         }
       });
       container.querySelector('#btn-share-report')?.addEventListener('click', async () => {
         if (navigator.share) {
           try {
             await navigator.share({
-              title: `Saitama Project Report (${report.weekStartISO})`,
+              title: `Saitama Coach Report (${report.weekStartISO})`,
               text: report.text,
             });
-            if (statusEl) statusEl.textContent = 'Report shared.';
+            if (statusEl) statusEl.textContent = isId ? 'Laporan dibagikan.' : 'Report shared.';
             return;
           } catch {
             // Fallback
@@ -378,9 +389,9 @@ export function renderInsightsView(
         }
         try {
           await navigator.clipboard.writeText(report.text);
-          if (statusEl) statusEl.textContent = 'Copied report text to clipboard.';
+          if (statusEl) statusEl.textContent = isId ? 'Teks laporan disalin.' : 'Copied report text to clipboard.';
         } catch {
-          if (statusEl) statusEl.textContent = 'Select and copy the text above to share.';
+          if (statusEl) statusEl.textContent = isId ? 'Salin teks di atas untuk dibagikan.' : 'Select and copy the text above to share.';
         }
       });
       return;
@@ -390,13 +401,12 @@ export function renderInsightsView(
       <div class="stack">
         ${headerHtml}
 
-        ${renderTogetherSection(leaderboard, sync.signedIn, sync.available, loadingBoard)}
+        ${renderTogetherSection(leaderboard, sync.signedIn, sync.available, loadingBoard, isId)}
 
-        <!-- Home Workout Top 3 Counters: Workouts | Kcal | Minutes -->
         <div class="panel report-top-3">
           <div class="report-top-cell">
             <div class="kpi-value tabular">${totalWorkouts}</div>
-            <div class="small muted">Workouts</div>
+            <div class="small muted">${isId ? 'Latihan' : 'Workouts'}</div>
           </div>
           <div class="report-top-cell">
             <div class="kpi-value tabular">${totalKcal}</div>
@@ -404,21 +414,20 @@ export function renderInsightsView(
           </div>
           <div class="report-top-cell">
             <div class="kpi-value tabular">${totalMinutes}</div>
-            <div class="small muted">Minutes</div>
+            <div class="small muted">${isId ? 'Menit' : 'Minutes'}</div>
           </div>
         </div>
 
-        <!-- History Strip + Streak -->
         <div class="panel stack-sm">
           <div class="row-between">
-            <h2 style="margin:0">History</h2>
-            <button id="btn-toggle-history" class="btn btn-sm">${showAllHistory ? 'Hide records' : 'All records'}</button>
+            <h2 style="margin:0">${isId ? 'Riwayat' : 'History'}</h2>
+            <button id="btn-toggle-history" class="btn btn-sm">${showAllHistory ? (isId ? 'Sembunyikan' : 'Hide records') : (isId ? 'Semua catatan' : 'All records')}</button>
           </div>
           <div class="goal-strip">${historyStrip}</div>
           <div class="row-between small" style="padding-top:8px;border-top:1px solid var(--border)">
-            <span>Day Streak: <strong class="tabular">${ins.currentStreakDays}</strong></span>
-            <span>Adherence: <strong class="tabular">${ins.adherencePct}%</strong></span>
-            <span>AI Form Clean: <strong class="tabular">${ins.formAccuracyPct !== null ? `${ins.formAccuracyPct}%` : '--'}</strong></span>
+            <span>${isId ? 'Streak Hari' : 'Day Streak'}: <strong class="tabular">${ins.currentStreakDays}</strong></span>
+            <span>${isId ? 'Konsistensi' : 'Adherence'}: <strong class="tabular">${ins.adherencePct}%</strong></span>
+            <span>${isId ? 'Form AI Benar' : 'AI Form Clean'}: <strong class="tabular">${ins.formAccuracyPct !== null ? `${ins.formAccuracyPct}%` : '--'}</strong></span>
           </div>
           ${
             showAllHistory
@@ -430,73 +439,71 @@ export function renderInsightsView(
                           .map(
                             (h) =>
                               `<div class="panel-alt row-between small">
-                                <div><strong>${h.title}</strong><div class="muted tabular">${h.dateISO} &nbsp;|&nbsp; ${Math.round(h.durationSec / 60)} min &nbsp;|&nbsp; ${h.kcal} kcal</div></div>
-                                <span class="tabular muted">${h.cameraValidReps} clean / ${h.cameraRejectedReps} fault</span>
+                                <div><strong>${escapeHtml(h.title)}</strong><div class="muted tabular">${escapeHtml(h.dateISO)} &nbsp;|&nbsp; ${Math.round(h.durationSec / 60)} ${isId ? 'mnt' : 'min'} &nbsp;|&nbsp; ${h.kcal} kcal</div></div>
+                                <span class="tabular muted">${h.cameraValidReps} ${isId ? 'benar' : 'clean'} / ${h.cameraRejectedReps} ${isId ? 'salah' : 'fault'}</span>
                               </div>`,
                           )
                           .join('')
-                      : '<p class="small muted" style="margin:0">No completed workouts logged yet.</p>'
+                      : `<p class="small muted" style="margin:0">${isId ? 'Belum ada latihan selesai tercatat.' : 'No completed workouts logged yet.'}</p>`
                   }
                 </div>`
               : ''
           }
         </div>
 
-        <!-- Weight Tracker Card (from Home Workout UI) -->
         <div class="panel stack-sm">
           <div class="row-between">
-            <h2 style="margin:0">Weight</h2>
-            <button id="btn-toggle-weight" class="btn btn-primary btn-sm">Log</button>
+            <h2 style="margin:0">${isId ? 'Berat Badan' : 'Weight'}</h2>
+            <button id="btn-toggle-weight" class="btn btn-primary btn-sm">${isId ? 'Catat' : 'Log'}</button>
           </div>
           ${
             showWeightForm
               ? `<div class="panel-alt row">
                   <input id="input-log-weight" class="input tabular" type="number" step="0.1" min="30" max="250" value="${latestWeight}" style="max-width:130px" />
-                  <button id="btn-save-weight" class="btn btn-primary btn-sm">Save kg</button>
-                  <button id="btn-cancel-weight" class="btn btn-sm">Cancel</button>
+                  <button id="btn-save-weight" class="btn btn-primary btn-sm">${isId ? 'Simpan kg' : 'Save kg'}</button>
+                  <button id="btn-cancel-weight" class="btn btn-sm">${isId ? 'Batal' : 'Cancel'}</button>
                 </div>`
               : ''
           }
           <div class="row-between">
             <div>
-              <div class="small muted">Current</div>
+              <div class="small muted">${isId ? 'Saat Ini' : 'Current'}</div>
               <div class="kpi-value tabular">${latestWeight.toFixed(1)} kg</div>
             </div>
             <div class="small muted tabular" style="text-align:right">
-              <div>Heaviest: <strong>${heaviestKg.toFixed(1)} kg</strong></div>
-              <div>Lightest: <strong>${lightestKg.toFixed(1)} kg</strong></div>
+              <div>${isId ? 'Tertinggi' : 'Heaviest'}: <strong>${heaviestKg.toFixed(1)} kg</strong></div>
+              <div>${isId ? 'Terendah' : 'Lightest'}: <strong>${lightestKg.toFixed(1)} kg</strong></div>
             </div>
           </div>
           ${renderWeightSvg(ctx.weightLogs, latestWeight)}
         </div>
 
-        <!-- BMI Card (from Home Workout UI) -->
         <div class="panel stack-sm">
           <div class="row-between">
             <h2 style="margin:0">BMI</h2>
-            <button id="btn-toggle-bmi" class="btn btn-sm">Edit</button>
+            <button id="btn-toggle-bmi" class="btn btn-sm">${isId ? 'Ubah' : 'Edit'}</button>
           </div>
           ${
             showBmiForm
               ? `<div class="panel-alt grid-2">
                   <div class="field">
-                    <label for="bmi-height">Height (cm)</label>
+                    <label for="bmi-height">${isId ? 'Tinggi (cm)' : 'Height (cm)'}</label>
                     <input id="bmi-height" class="input tabular" type="number" min="100" max="230" value="${ctx.profile.heightCm}" />
                   </div>
                   <div class="field">
-                    <label for="bmi-weight">Weight (kg)</label>
+                    <label for="bmi-weight">${isId ? 'Berat (kg)' : 'Weight (kg)'}</label>
                     <input id="bmi-weight" class="input tabular" type="number" step="0.1" min="30" max="250" value="${latestWeight}" />
                   </div>
                   <div class="row">
-                    <button id="btn-save-bmi" class="btn btn-primary btn-sm">Save</button>
-                    <button id="btn-cancel-bmi" class="btn btn-sm">Cancel</button>
+                    <button id="btn-save-bmi" class="btn btn-primary btn-sm">${isId ? 'Simpan' : 'Save'}</button>
+                    <button id="btn-cancel-bmi" class="btn btn-sm">${isId ? 'Batal' : 'Cancel'}</button>
                   </div>
                 </div>`
               : ''
           }
           <div class="row-between">
             <div class="kpi-value tabular">${bmiInfo.bmi.toFixed(1)}</div>
-            <div class="small" style="font-weight:700">${bmiInfo.label}</div>
+            <div class="small" style="font-weight:700">${escapeHtml(bmiInfo.label)}</div>
           </div>
           <div class="bmi-scale-wrap">
             <div class="bmi-marker" style="left:${bmiMarkerPct.toFixed(1)}%"></div>
@@ -511,60 +518,59 @@ export function renderInsightsView(
             </div>
           </div>
           <div class="row-between small muted">
-            <span>Height</span>
+            <span>${isId ? 'Tinggi Badan' : 'Height'}</span>
             <strong class="tabular">${ctx.profile.heightCm} cm</strong>
           </div>
         </div>
 
-        <!-- Saitama 2027 Goal Test Readiness + Actionable Insights -->
         <div class="panel stack-sm">
           <div class="row-between">
-            <h2 style="margin:0">December 2027 Saitama Goal (${ins.goalReadinessPct}%)</h2>
+            <h2 style="margin:0">${isId ? 'Target Saitama Des 2027' : 'December 2027 Saitama Goal'} (${ins.goalReadinessPct}%)</h2>
             <span class="small muted">100 / 100 / 100 + 10 km</span>
           </div>
           <div class="stack-sm">
-            ${renderGoalBar('Push-ups (best session / baseline)', ins.bestPushupsSession, 100, 'reps')}
-            ${renderGoalBar('Squats (best session / baseline)', ins.bestSquatsSession, 100, 'reps')}
-            ${renderGoalBar('Sit-ups (best session / baseline)', ins.bestSitupsSession, 100, 'reps')}
-            ${renderGoalBar('10 km Run (longest logged)', ins.longestRunKm, 10, 'km')}
+            ${renderGoalBar(isId ? 'Push-up (terbaik / baseline)' : 'Push-ups (best session / baseline)', ins.bestPushupsSession, 100, isId ? 'rep' : 'reps')}
+            ${renderGoalBar(isId ? 'Squat (terbaik / baseline)' : 'Squats (best session / baseline)', ins.bestSquatsSession, 100, isId ? 'rep' : 'reps')}
+            ${renderGoalBar(isId ? 'Sit-up (terbaik / baseline)' : 'Sit-ups (best session / baseline)', ins.bestSitupsSession, 100, isId ? 'rep' : 'reps')}
+            ${renderGoalBar(isId ? 'Lari 10 km (jarak terjauh)' : '10 km Run (longest logged)', ins.longestRunKm, 10, 'km')}
           </div>
           <hr class="divider" />
-          <h3>Actionable Insights</h3>
+          <h3>${isId ? 'Saran Pelatih AI' : 'Actionable Insights'}</h3>
           <ul class="clean-list">
-            ${ins.coachingInsights.map((line) => `<li>${line}</li>`).join('')}
+            ${ins.coachingInsights.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}
           </ul>
         </div>
 
         <div class="grid-2">
           <div class="panel stack-sm">
-            <h3>Weekly Completed Sessions (8 Weeks)</h3>
+            <h3>${isId ? 'Sesi Selesai Mingguan (8 Minggu)' : 'Weekly Completed Sessions (8 Weeks)'}</h3>
             ${renderWeeklySvgChart(ins.weeklySeries, 'adherence')}
           </div>
           <div class="panel stack-sm">
-            <h3>Weekly Run Distance (km)</h3>
+            <h3>${isId ? 'Jarak Lari Mingguan (km)' : 'Weekly Run Distance (km)'}</h3>
             ${renderWeeklySvgChart(ins.weeklySeries, 'running')}
           </div>
         </div>
 
         <div class="panel stack-sm">
           <div class="row-between">
-            <h2 style="margin:0">Dumbbell Strength Progression</h2>
-            <span class="small muted">Cap ${ctx.profile.maxDumbbellKg} kg | Step +${ctx.profile.dumbbellIncrementKg} kg</span>
+            <h2 style="margin:0">${isId ? 'Progres Beban Dumbbell' : 'Dumbbell Strength Progression'}</h2>
+            <span class="small muted">${isId ? 'Maks' : 'Cap'} ${ctx.profile.maxDumbbellKg} kg | +${ctx.profile.dumbbellIncrementKg} kg</span>
           </div>
           <div class="table-wrap">
             <table class="data-table">
               <thead>
-                <tr><th>Lift</th><th>Weight</th><th>Next</th><th>Cap</th></tr>
+                <tr><th>${isId ? 'Gerakan' : 'Lift'}</th><th>${isId ? 'Beban' : 'Weight'}</th><th>${isId ? 'Target' : 'Next'}</th><th>${isId ? 'Maks' : 'Cap'}</th></tr>
               </thead>
               <tbody>
                 ${ins.strengthRows
                   .map(
                     (row) => `
                     <tr>
-                      <td>${row.name}</td>
-                      <td class="tabular"><strong>${row.currentKg} kg</strong></td>
-                      <td class="tabular muted">${row.atCap ? 'Tempo/Pause' : `${row.nextKg} kg`}</td>
-                      <td class="tabular">${row.pctOfCap}%</td>
+                      <td>${escapeHtml(row.name)}</td>
+                      <td class="tabular nowrap"><strong>${row.currentKg} kg</strong></td>
+                      <td class="tabular nowrap muted">${row.atCap ? 'Tempo/Pause' : `${row.nextKg} kg`}</td>
+                      <td class="tabular nowrap">${row.pctOfCap}%</td>
                     </tr>`,
                   )
                   .join('')}

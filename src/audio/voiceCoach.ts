@@ -95,8 +95,17 @@ export class VoiceCoach {
         window.clearTimeout(this.speakTimer);
         this.speakTimer = null;
       }
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
+      if (typeof window !== 'undefined') {
+        const bridge = (window as unknown as { SaitamaAndroid?: { stopSpeech?: () => void } })
+          .SaitamaAndroid;
+        try {
+          bridge?.stopSpeech?.();
+        } catch {
+          // Ignore
+        }
+        if ('speechSynthesis' in window) {
+          window.speechSynthesis.cancel();
+        }
       }
     }
   }
@@ -139,10 +148,30 @@ export class VoiceCoach {
   }
 
   private speakText(rawText: string, rate: number, interrupt: boolean): void {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    if (typeof window === 'undefined') return;
     const activeLang = getLang();
     this.lang = activeLang;
     const text = translateVoiceCue(rawText, activeLang);
+
+    // Inside Android APK WebView, window.speechSynthesis is often missing or silent.
+    // Route directly to native Android TextToSpeech via SaitamaAndroid bridge when available.
+    const bridge = (
+      window as unknown as {
+        SaitamaAndroid?: {
+          speak?: (text: string, lang: string, rate: number, interrupt: boolean) => void;
+        };
+      }
+    ).SaitamaAndroid;
+    if (bridge && typeof bridge.speak === 'function') {
+      try {
+        bridge.speak(text, activeLang, rate, interrupt);
+        return;
+      } catch {
+        // Fall through to Web Speech API
+      }
+    }
+
+    if (!('speechSynthesis' in window)) return;
 
     try {
       const synth = window.speechSynthesis;

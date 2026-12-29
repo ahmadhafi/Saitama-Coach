@@ -19,17 +19,13 @@ import { getLang, setLang, t, type AppLanguage } from './i18n/translations';
 import { CoachStore } from './storage/db';
 import { SyncClient } from './storage/syncClient';
 import type { AppContext, RouteId } from './ui/context';
+import { escapeHtml, installGlobalBackBridge } from './ui/utils/html';
 import { renderAuthView } from './ui/views/AuthView';
-import { renderCustomBuilderView } from './ui/views/CustomBuilderView';
-import { DiscoverViewController } from './ui/views/DiscoverView';
 import { renderHomeView } from './ui/views/HomeView';
-import { renderInsightsView } from './ui/views/InsightsView';
-import { renderPlanView } from './ui/views/PlanView';
-import { PracticeViewController } from './ui/views/PracticeView';
-import { ProgramDetailController } from './ui/views/ProgramDetailView';
-import { renderRunsView } from './ui/views/RunsView';
-import { SessionViewController } from './ui/views/SessionView';
-import { renderSettingsView } from './ui/views/SettingsView';
+
+type DiscoverCtrl = import('./ui/views/DiscoverView').DiscoverViewController;
+type ProgramCtrl = import('./ui/views/ProgramDetailView').ProgramDetailController;
+type SessionCtrl = import('./ui/views/SessionView').SessionViewController;
 
 // 4-tab Home Workout UI navigation: Training | Discover | Report | Settings
 const NAV_ITEMS: ReadonlyArray<{ id: RouteId; labelKey: string; icon: string }> = [
@@ -66,7 +62,15 @@ function applyTheme(pref: ThemePreference): void {
     pref === 'dark' ||
     (pref === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
   const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-  if (meta) meta.content = isDark ? '#0f1217' : '#f4f6f9';
+  if (meta) meta.content = isDark ? '#0e1117' : '#f4f6f9';
+  const bridge = (
+    window as unknown as { SaitamaAndroid?: { setStatusBarTheme?: (dark: boolean) => void } }
+  ).SaitamaAndroid;
+  try {
+    bridge?.setStatusBarTheme?.(isDark);
+  } catch {
+    // Ignore
+  }
 }
 
 function parseHash(): { route: RouteId; programId: string | null } {
@@ -95,9 +99,46 @@ function parseHash(): { route: RouteId; programId: string | null } {
   }
 }
 
+function installGlobalErrorBoundary(outlet: HTMLElement): void {
+  const showErrorFallback = (detail: string) => {
+    const isId = getLang() === 'id';
+    outlet.innerHTML = `
+      <div class="panel stack-sm" style="margin-top:16px">
+        <div class="kicker">${isId ? 'Pemulihan Aplikasi' : 'App Recovery'}</div>
+        <h2 style="margin:0">${isId ? 'Terjadi kendala tak terduga' : 'Something went wrong'}</h2>
+        <p class="small muted">${escapeHtml(detail)}</p>
+        <div class="row">
+          <button id="btn-err-home" class="btn btn-primary btn-sm">${isId ? 'Kembali ke Beranda' : 'Back to Home'}</button>
+          <button id="btn-err-reload" class="btn btn-sm">${isId ? 'Muat Ulang' : 'Reload'}</button>
+        </div>
+      </div>
+    `;
+    outlet.querySelector('#btn-err-home')?.addEventListener('click', () => {
+      window.location.hash = '#/today';
+    });
+    outlet.querySelector('#btn-err-reload')?.addEventListener('click', () => {
+      window.location.reload();
+    });
+  };
+
+  window.addEventListener('error', (event) => {
+    if (event.message && !event.message.includes('ResizeObserver')) {
+      showErrorFallback(event.message);
+    }
+  });
+  window.addEventListener('unhandledrejection', (event) => {
+    const reason = event.reason instanceof Error ? event.reason.message : String(event.reason ?? '');
+    if (reason && !reason.toLowerCase().includes('abort') && !reason.toLowerCase().includes('network')) {
+      showErrorFallback(reason);
+    }
+  });
+}
+
 async function bootstrap(): Promise<void> {
   const appEl = document.querySelector<HTMLElement>('#app');
   if (!appEl) return;
+
+  installGlobalBackBridge();
 
   const store = new CoachStore();
   await store.init();
@@ -114,10 +155,10 @@ async function bootstrap(): Promise<void> {
     await syncClient.pullAndMerge(store);
   }
 
-  const practiceCtrl = new PracticeViewController();
-  const sessionCtrl = new SessionViewController();
-  const discoverCtrl = new DiscoverViewController();
-  const programCtrl = new ProgramDetailController();
+  // Lazy-loaded heavy controllers (keeps initial mobile bundle small and fast)
+  let sessionCtrl: SessionCtrl | null = null;
+  let discoverCtrl: DiscoverCtrl | null = null;
+  let programCtrl: ProgramCtrl | null = null;
 
   let profile: UserProfile = await store.getProfile();
   let dayLogs: Record<string, DayLog> = await store.getAllDayLogs();
@@ -133,6 +174,7 @@ async function bootstrap(): Promise<void> {
   applyTheme(profile.theme);
   const initLang: AppLanguage = profile.language ?? getLang();
   setLang(initLang);
+  document.documentElement.lang = initLang;
   voiceCoach.setLanguage(initLang);
   voiceCoach.setEnabled(profile.voiceEnabled);
 
@@ -158,13 +200,13 @@ async function bootstrap(): Promise<void> {
         window.location.hash = `#/${route}`;
       } else {
         currentRoute = route;
-        renderRoute();
+        void renderRoute();
       }
     },
     openProgram: (programId: string) => {
       activeProgramId = programId;
       ctx.activeProgramId = programId;
-      programCtrl.resetForProgram();
+      programCtrl?.resetForProgram();
       window.location.hash = `#/program/${programId}`;
     },
     openBuilder: (editId?: string) => {
@@ -220,13 +262,13 @@ async function bootstrap(): Promise<void> {
       <header class="top-bar">
         <div class="top-bar-inner">
           <div class="brand-block">
-            <span class="brand-name">HOME WORKOUT</span>
-            <span class="brand-sub">Saitama Coach &bull; AI Posture</span>
+            <span class="brand-name">SAITAMA COACH</span>
+            <span id="brand-sub-text" class="brand-sub">${getLang() === 'id' ? 'Latihan Rumahan • AI Postur' : 'Home Workout • AI Posture'}</span>
           </div>
           <div class="top-bar-actions">
-            <span id="header-done-pill" class="header-stat-pill tabular">0 done</span>
+            <span id="header-done-pill" class="header-stat-pill tabular">0</span>
             <button id="quick-lang-btn" class="btn btn-sm btn-pill" aria-label="Switch language">${getLang().toUpperCase()}</button>
-            <button id="quick-theme-btn" class="btn btn-sm btn-pill" aria-label="Toggle theme">Theme</button>
+            <button id="quick-theme-btn" class="btn btn-sm btn-pill" aria-label="Toggle theme">${getLang() === 'id' ? 'Tema' : 'Theme'}</button>
           </div>
         </div>
       </header>
@@ -238,10 +280,22 @@ async function bootstrap(): Promise<void> {
   const bottomNav = appEl.querySelector<HTMLElement>('#bottom-nav')!;
   const outlet = appEl.querySelector<HTMLElement>('#main-outlet')!;
   const headerDonePill = appEl.querySelector<HTMLElement>('#header-done-pill');
+  const brandSubText = appEl.querySelector<HTMLElement>('#brand-sub-text');
   const langBtn = appEl.querySelector<HTMLButtonElement>('#quick-lang-btn');
+  const themeBtn = appEl.querySelector<HTMLButtonElement>('#quick-theme-btn');
   let allowOfflineGuest = false;
+  let renderSeq = 0;
+
+  installGlobalErrorBoundary(outlet);
 
   function updateHeaderBadge(): void {
+    const isId = getLang() === 'id';
+    if (brandSubText) {
+      brandSubText.textContent = isId ? 'Latihan Rumahan • AI Postur' : 'Home Workout • AI Posture';
+    }
+    if (themeBtn) {
+      themeBtn.textContent = isId ? 'Tema' : 'Theme';
+    }
     if (!headerDonePill) return;
     const totalDone =
       Object.values(ctx.dayLogs).filter(
@@ -249,7 +303,9 @@ async function bootstrap(): Promise<void> {
       ).length + ctx.workoutHistory.length;
     const st = syncClient.getStatus();
     headerDonePill.textContent =
-      st.signedIn && st.user ? `${st.user.displayName} • ${totalDone}` : `${totalDone} done`;
+      st.signedIn && st.user
+        ? `${st.user.displayName} • ${totalDone}`
+        : `${totalDone} ${isId ? 'selesai' : 'done'}`;
   }
   updateHeaderBadge();
 
@@ -262,11 +318,15 @@ async function bootstrap(): Promise<void> {
     }
   }
 
-  function renderRoute(): void {
-    practiceCtrl.dispose();
-    sessionCtrl.dispose();
-    discoverCtrl.dispose();
-    programCtrl.dispose();
+  function showLoadingPlaceholder(): void {
+    outlet.innerHTML = `<div class="panel small muted" style="text-align:center;padding:28px">${getLang() === 'id' ? 'Memuat...' : 'Loading...'}</div>`;
+  }
+
+  async function renderRoute(): Promise<void> {
+    const mySeq = ++renderSeq;
+    sessionCtrl?.dispose();
+    discoverCtrl?.dispose();
+    programCtrl?.dispose();
 
     const st = syncClient.getStatus();
     if (!st.signedIn && !allowOfflineGuest) {
@@ -278,11 +338,11 @@ async function bootstrap(): Promise<void> {
           await ctx.refreshState(false);
           applyTheme(ctx.profile.theme);
           voiceCoach.setEnabled(ctx.profile.voiceEnabled);
-          renderRoute();
+          await renderRoute();
         },
         onContinueOffline: () => {
           allowOfflineGuest = true;
-          renderRoute();
+          void renderRoute();
         },
       });
       return;
@@ -296,38 +356,79 @@ async function bootstrap(): Promise<void> {
     switch (currentRoute) {
       case 'program': {
         const prog = activeProgramId ? getProgramById(activeProgramId, ctx.profile) : undefined;
-        if (prog) programCtrl.render(outlet, prog, ctx);
-        else renderHomeView(outlet, ctx);
+        if (!prog) {
+          renderHomeView(outlet, ctx);
+          break;
+        }
+        if (!programCtrl) {
+          showLoadingPlaceholder();
+          const { ProgramDetailController } = await import('./ui/views/ProgramDetailView');
+          if (mySeq !== renderSeq) return;
+          programCtrl = new ProgramDetailController();
+        }
+        programCtrl.render(outlet, prog, ctx);
         break;
       }
-      case 'builder':
+      case 'builder': {
+        showLoadingPlaceholder();
+        const { renderCustomBuilderView } = await import('./ui/views/CustomBuilderView');
+        if (mySeq !== renderSeq) return;
         renderCustomBuilderView(outlet, ctx, activeProgramId);
         break;
+      }
       case 'discover':
-        discoverCtrl.render(outlet, ctx);
+      case 'practice': {
+        if (!discoverCtrl) {
+          showLoadingPlaceholder();
+          const { DiscoverViewController } = await import('./ui/views/DiscoverView');
+          if (mySeq !== renderSeq) return;
+          discoverCtrl = new DiscoverViewController();
+        }
+        discoverCtrl.render(outlet, ctx, currentRoute === 'practice' ? 'ai_coach' : undefined);
         break;
-      case 'session':
+      }
+      case 'session': {
+        if (!sessionCtrl) {
+          showLoadingPlaceholder();
+          const { SessionViewController } = await import('./ui/views/SessionView');
+          if (mySeq !== renderSeq) return;
+          sessionCtrl = new SessionViewController();
+        }
         sessionCtrl.render(outlet, ctx);
         break;
-      case 'practice':
-        discoverCtrl.render(outlet, ctx, 'ai_coach');
-        break;
-      case 'plan':
+      }
+      case 'plan': {
+        showLoadingPlaceholder();
+        const { renderPlanView } = await import('./ui/views/PlanView');
+        if (mySeq !== renderSeq) return;
         renderPlanView(outlet, ctx);
         break;
-      case 'runs':
+      }
+      case 'runs': {
+        showLoadingPlaceholder();
+        const { renderRunsView } = await import('./ui/views/RunsView');
+        if (mySeq !== renderSeq) return;
         renderRunsView(outlet, ctx);
         break;
+      }
       case 'insights':
-      case 'report':
+      case 'report': {
+        showLoadingPlaceholder();
+        const { renderInsightsView } = await import('./ui/views/InsightsView');
+        if (mySeq !== renderSeq) return;
         renderInsightsView(outlet, ctx, 'dashboard');
         break;
-      case 'settings':
+      }
+      case 'settings': {
+        showLoadingPlaceholder();
+        const { renderSettingsView } = await import('./ui/views/SettingsView');
+        if (mySeq !== renderSeq) return;
         renderSettingsView(outlet, ctx, applyTheme, () => {
           allowOfflineGuest = false;
-          renderRoute();
+          void renderRoute();
         });
         break;
+      }
       case 'today':
       default:
         renderHomeView(outlet, ctx);
@@ -339,15 +440,16 @@ async function bootstrap(): Promise<void> {
   langBtn?.addEventListener('click', async () => {
     const next: AppLanguage = getLang() === 'id' ? 'en' : 'id';
     setLang(next);
+    document.documentElement.lang = next;
     voiceCoach.setLanguage(next);
     if (langBtn) langBtn.textContent = next.toUpperCase();
     const nextProfile = { ...ctx.profile, language: next };
     await store.saveProfile(nextProfile);
     await ctx.refreshState(true);
-    renderRoute();
+    await renderRoute();
   });
 
-  appEl.querySelector('#quick-theme-btn')?.addEventListener('click', async () => {
+  themeBtn?.addEventListener('click', async () => {
     const currentlyDark =
       document.documentElement.dataset['theme'] === 'dark' ||
       (!document.documentElement.dataset['theme'] &&
@@ -357,7 +459,13 @@ async function bootstrap(): Promise<void> {
     await store.saveProfile(nextProfile);
     applyTheme(next);
     await ctx.refreshState(true);
-    if (currentRoute === 'settings') renderSettingsView(outlet, ctx, applyTheme);
+    if (currentRoute === 'settings') {
+      const { renderSettingsView } = await import('./ui/views/SettingsView');
+      renderSettingsView(outlet, ctx, applyTheme, () => {
+        allowOfflineGuest = false;
+        void renderRoute();
+      });
+    }
   });
 
   window.addEventListener('hashchange', () => {
@@ -365,24 +473,64 @@ async function bootstrap(): Promise<void> {
     currentRoute = p.route;
     activeProgramId = p.programId;
     ctx.activeProgramId = p.programId;
-    renderRoute();
+    void renderRoute();
   });
 
-  renderRoute();
+  await renderRoute();
 
+  // Controlled Service Worker update: NEVER force-reload mid-workout!
   if ('serviceWorker' in navigator && import.meta.env.PROD) {
     let refreshing = false;
+    const isBusyInWorkout = () =>
+      Boolean(programCtrl?.isWorkoutActive()) || currentRoute === 'session';
+
+    const showUpdateToast = (waitingWorker: ServiceWorker) => {
+      if (document.querySelector('#sw-update-toast')) return;
+      const isId = getLang() === 'id';
+      const toast = document.createElement('div');
+      toast.id = 'sw-update-toast';
+      toast.className = 'sw-update-toast';
+      toast.innerHTML = `
+        <span>${isId ? 'Versi baru Saitama Coach siap dipakai' : 'New version of Saitama Coach ready'}</span>
+        <button id="btn-sw-apply" class="btn btn-primary btn-sm btn-pill">${isId ? 'Muat Ulang' : 'Reload'}</button>
+      `;
+      document.body.appendChild(toast);
+      toast.querySelector('#btn-sw-apply')?.addEventListener('click', () => {
+        waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+      });
+    };
+
+    const handleWaiting = (waiting: ServiceWorker | null) => {
+      if (!waiting) return;
+      if (!isBusyInWorkout() && currentRoute === 'today') {
+        showUpdateToast(waiting);
+      } else {
+        showUpdateToast(waiting);
+      }
+    };
+
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (refreshing) return;
+      if (refreshing || isBusyInWorkout()) return;
       refreshing = true;
       window.location.reload();
     });
+
     navigator.serviceWorker
       .register('./sw.js', { scope: './', updateViaCache: 'none' })
       .then((reg) => {
+        if (reg.waiting) handleWaiting(reg.waiting);
+        reg.addEventListener('updatefound', () => {
+          const installing = reg.installing;
+          if (!installing) return;
+          installing.addEventListener('statechange', () => {
+            if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+              handleWaiting(reg.waiting || installing);
+            }
+          });
+        });
         void reg.update();
         document.addEventListener('visibilitychange', () => {
-          if (document.visibilityState === 'visible') {
+          if (document.visibilityState === 'visible' && !isBusyInWorkout()) {
             void reg.update();
           }
         });

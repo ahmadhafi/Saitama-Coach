@@ -52,6 +52,7 @@ export interface CustomProgramData {
     section?: 'Warm Up' | 'Training' | 'Cool Down';
   }>;
   createdAtISO: string;
+  updatedAtISO?: string;
 }
 
 export interface UserProfile {
@@ -76,6 +77,7 @@ export interface UserProfile {
   };
   baseline: BaselineTest | null;
   workingWeightsKg: Record<StrengthExerciseId, number>;
+  updatedAtISO?: string;
 }
 
 export interface ExerciseCatalogItem {

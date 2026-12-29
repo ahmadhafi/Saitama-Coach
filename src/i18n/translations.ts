@@ -34,7 +34,7 @@ const UI_STRINGS: Record<string, { id: string; en: string }> = {
   nav_settings: { id: 'Pengaturan', en: 'Settings' },
 
   // Home / Training
-  search_placeholder: { id: 'Cari latihan, program, atau gerakan dumbbell...', en: 'Search workouts, plans, dumbbell moves...' },
+  search_placeholder: { id: 'Cari latihan atau gerakan...', en: 'Search workouts or moves...' },
   weekly_goal: { id: 'Target Mingguan', en: 'Weekly Goal' },
   challenge_heading: { id: 'Tantangan Utama', en: 'Challenges' },
   body_focus_heading: { id: 'Fokus Otot (Dumbbell & Rumah)', en: 'Body Focus (Dumbbell & Home)' },
@@ -102,7 +102,7 @@ const UI_STRINGS: Record<string, { id: string; en: string }> = {
   // Custom Workout Builder
   builder_title: { id: 'Buat Latihan Kustom', en: 'Custom Workout Builder' },
   builder_name: { id: 'Nama Program Latihan', en: 'Workout Name' },
-  builder_name_ph: { id: 'contoh: Dumbbell Atas Hafi / Core Lila', en: 'e.g. Hafi Heavy Upper / Lila Glutes' },
+  builder_name_ph: { id: 'contoh: Dumbbell Atas / Core & Aerobik', en: 'e.g. Upper Dumbbell / Core & Cardio' },
   builder_goal: { id: 'Tujuan Latihan', en: 'Training Goal' },
   builder_equip: { id: 'Peralatan di Rumah', en: 'Home Equipment' },
   builder_auto_btn: { id: 'Buat Otomatis (14 Gerakan)', en: 'Auto-Generate (14 Moves)' },

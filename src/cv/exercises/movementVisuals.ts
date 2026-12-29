@@ -1,4 +1,4 @@
-import { resolveAppBaseUrl } from '../poseEngine';
+import { resolveAppBaseUrl } from '../../utils/baseUrl';
 import type { CameraExerciseId } from '../types';
 import { getLang, translatePhase } from '../../i18n/translations';
 import { demoPoseAt } from './formDemoAnimator';
@@ -469,12 +469,22 @@ export function renderExerciseVisual(
       ctx.fill();
     }
 
-    // Bottom subtle frosted bar with form cue (exact Pic 2 style)
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
-    ctx.fillRect(0, height - 28, width, 28);
+    // Bottom subtle frosted bar with form cue (auto-fit so 390px mobile screens never clip mid-word)
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+    ctx.fillRect(0, height - 30, width, 30);
     ctx.fillStyle = '#111827';
-    ctx.font = '600 11.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    ctx.fillText(cueText, 12, height - 10);
+    const maxCaptionW = Math.max(120, width - 24);
+    let fontSize = 11.5;
+    ctx.font = `600 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+    if (ctx.measureText(cueText).width > maxCaptionW) {
+      fontSize = 10.5;
+      ctx.font = `600 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+    }
+    let fitted = cueText;
+    while (fitted.length > 10 && ctx.measureText(fitted).width > maxCaptionW) {
+      fitted = `${fitted.slice(0, -2).trimEnd()}…`;
+    }
+    ctx.fillText(fitted, 12, height - 11);
     ctx.restore();
   }
 }

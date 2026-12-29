@@ -9,6 +9,7 @@ import {
 } from '../../domain/workouts';
 import { getLang, t, tFocus, translateFocusArea } from '../../i18n/translations';
 import type { AppContext } from '../context';
+import { escapeHtml } from '../utils/html';
 
 const BUILDER_FOCUS_AREAS: ReadonlyArray<BodyFocusArea> = [
   'Aerobic',
@@ -99,10 +100,9 @@ export function renderCustomBuilderView(
     paint();
   };
 
-  const paint = () => {
-    const lang = getLang();
+  const getFilteredLib = () => {
     const q = libSearch.trim().toLowerCase();
-    const filteredLib = library
+    return library
       .filter((item) => {
         if (equipment === 'No Equipment' && /dumbbell|barbell|plate/i.test(item.name)) return false;
         if (libFilter !== 'All') {
@@ -119,7 +119,61 @@ export function renderCustomBuilderView(
         }
         return true;
       })
-      .slice(0, 40);
+      .slice(0, 32);
+  };
+
+  const renderLibraryList = () => {
+    const lang = getLang();
+    const filteredLib = getFilteredLib();
+    const host = container.querySelector<HTMLElement>('#cb-lib-list');
+    if (!host) return;
+
+    host.innerHTML =
+      filteredLib.length > 0
+        ? filteredLib
+            .map((item, idx) => {
+              const camId = resolveCameraExerciseId(item);
+              const already = selected.some((s) => s.name.toLowerCase() === item.name.toLowerCase());
+              return `
+                <div class="hw-ex-row">
+                  ${renderExerciseThumbHtml(item.name, camId)}
+                  <div class="hw-ex-main" style="cursor:default">
+                    <span class="hw-ex-name">${escapeHtml(item.name)}</span>
+                    <span class="hw-ex-sub">${escapeHtml(item.focusAreas.map((f) => translateFocusArea(f)).join(' • '))}</span>
+                  </div>
+                  <button class="btn btn-sm btn-pill ${already ? '' : 'btn-primary'}" data-lib-add="${idx}">
+                    ${already ? (lang === 'id' ? '+ Lagi' : '+ Again') : (lang === 'id' ? '+ Tambah' : '+ Add')}
+                  </button>
+                </div>
+              `;
+            })
+            .join('')
+        : `<p class="small muted">${t('no_matches')}</p>`;
+
+    for (const btn of host.querySelectorAll<HTMLButtonElement>('[data-lib-add]')) {
+      btn.addEventListener('click', () => {
+        const picked = filteredLib[Number(btn.dataset['libAdd'])];
+        if (!picked) return;
+        selected.push({
+          id: `${picked.id}_${Date.now()}_${selected.length}`,
+          name: picked.name,
+          mode: picked.mode,
+          targetValue: picked.targetValue,
+          focusAreas: [...picked.focusAreas],
+          instructions: [...picked.instructions],
+          kcalEstimate: picked.kcalEstimate,
+          ...(picked.cameraId ? { cameraId: picked.cameraId } : {}),
+          ...(picked.sets ? { sets: picked.sets } : {}),
+        });
+        errorMsg = '';
+        paint();
+      });
+    }
+  };
+
+  const paint = () => {
+    const lang = getLang();
+    const canSave = selected.length >= 3;
 
     const selectedHtml =
       selected.length === 0
@@ -137,37 +191,18 @@ export function renderCustomBuilderView(
                   </div>
                   ${renderExerciseThumbHtml(ex.name, camId)}
                   <div class="hw-ex-main" style="cursor:default">
-                    <span class="hw-ex-name">${ex.name}</span>
+                    <span class="hw-ex-name">${escapeHtml(ex.name)}</span>
                     <div class="hw-stepper">
                       <button class="hw-step-btn" data-b-minus="${i}">&minus;</button>
                       <span class="hw-step-val tabular">${valLabel}</span>
                       <button class="hw-step-btn" data-b-plus="${i}">+</button>
                     </div>
                   </div>
-                  <button class="hw-ex-replace" data-b-rem="${i}" title="Remove">&times;</button>
+                  <button class="hw-ex-replace" data-b-rem="${i}" title="${lang === 'id' ? 'Hapus' : 'Remove'}">&times;</button>
                 </div>
               `;
             })
             .join('');
-
-    const libHtml = filteredLib
-      .map((item, idx) => {
-        const camId = resolveCameraExerciseId(item);
-        const already = selected.some((s) => s.name.toLowerCase() === item.name.toLowerCase());
-        return `
-          <div class="hw-ex-row">
-            ${renderExerciseThumbHtml(item.name, camId)}
-            <div class="hw-ex-main" style="cursor:default">
-              <span class="hw-ex-name">${item.name}</span>
-              <span class="hw-ex-sub">${item.focusAreas.map((f) => translateFocusArea(f)).join(' • ')}</span>
-            </div>
-            <button class="btn btn-sm btn-pill ${already ? '' : 'btn-primary'}" data-lib-add="${idx}">
-              ${already ? (lang === 'id' ? '+ Lagi' : '+ Again') : (lang === 'id' ? '+ Tambah' : '+ Add')}
-            </button>
-          </div>
-        `;
-      })
-      .join('');
 
     container.innerHTML = `
       <div class="stack" style="padding-bottom:28px">
@@ -179,7 +214,7 @@ export function renderCustomBuilderView(
 
           <div class="field">
             <label for="cb-title">${t('builder_name')}</label>
-            <input id="cb-title" class="input" type="text" maxlength="48" placeholder="${t('builder_name_ph')}" value="${title.replace(/"/g, '&quot;')}" />
+            <input id="cb-title" class="input" type="text" maxlength="48" placeholder="${escapeHtml(t('builder_name_ph'))}" value="${escapeHtml(title)}" />
           </div>
 
           <div class="builder-grid">
@@ -229,13 +264,15 @@ export function renderCustomBuilderView(
             <span class="small muted">${lang === 'id' ? 'Semua gerakan aktif AI Kamera' : 'All moves AI Camera enabled'}</span>
           </div>
           <div class="hw-ex-list">${selectedHtml}</div>
-          ${errorMsg ? `<div class="panel-fault small">${errorMsg}</div>` : ''}
-          <button id="btn-cb-save" class="hw-pill-cta">${t('builder_save')}</button>
+          ${errorMsg ? `<div class="panel-fault small">${escapeHtml(errorMsg)}</div>` : ''}
+          <button id="btn-cb-save" class="hw-pill-cta" ${canSave ? '' : 'disabled style="opacity:0.5;cursor:not-allowed"'}>
+            ${canSave ? t('builder_save') : `${lang === 'id' ? 'Pilih min. 3 gerakan' : 'Pick at least 3 moves'} (${selected.length}/3)`}
+          </button>
         </div>
 
         <div class="panel stack-sm">
           <h2 style="margin:0">${t('builder_library')}</h2>
-          <input id="cb-lib-search" class="input" type="search" placeholder="${lang === 'id' ? 'Cari gerakan (squat, curl, row, plank...)' : 'Search exercise (squat, curl, row, plank...)'}" value="${libSearch.replace(/"/g, '&quot;')}" />
+          <input id="cb-lib-search" class="input" type="search" placeholder="${lang === 'id' ? 'Cari gerakan (squat, curl, row, plank...)' : 'Search exercise (squat, curl, row, plank...)'}" value="${escapeHtml(libSearch)}" />
           <div class="scroll-strip">
             ${['All', 'Aerobic', 'Chest', 'Back', 'Shoulders', 'Biceps', 'Triceps', 'Forearms', 'Abs', 'Quads', 'Glutes', 'Cardio']
               .map(
@@ -244,11 +281,12 @@ export function renderCustomBuilderView(
               )
               .join('')}
           </div>
-          <div class="hw-ex-list">${libHtml || `<p class="small muted">${t('no_matches')}</p>`}</div>
+          <div id="cb-lib-list" class="hw-ex-list"></div>
         </div>
       </div>
     `;
     paintCartoonThumbnails(container);
+    renderLibraryList();
 
     container.querySelector('#btn-builder-back')?.addEventListener('click', () => ctx.navigate('today'));
     container.querySelector<HTMLInputElement>('#cb-title')?.addEventListener('input', (e) => {
@@ -262,7 +300,7 @@ export function renderCustomBuilderView(
     });
     container.querySelector<HTMLSelectElement>('#cb-equip')?.addEventListener('change', (e) => {
       equipment = (e.currentTarget as HTMLSelectElement).value as 'Dumbbells (<=20 kg)' | 'No Equipment' | 'Mixed';
-      paint();
+      renderLibraryList();
     });
     container.querySelector<HTMLSelectElement>('#cb-rest')?.addEventListener('change', (e) => {
       restTimerSec = Number((e.currentTarget as HTMLSelectElement).value);
@@ -272,38 +310,16 @@ export function renderCustomBuilderView(
     const libSearchInput = container.querySelector<HTMLInputElement>('#cb-lib-search');
     libSearchInput?.addEventListener('input', () => {
       libSearch = libSearchInput.value;
-      const pos = libSearchInput.selectionStart ?? libSearch.length;
-      paint();
-      const next = container.querySelector<HTMLInputElement>('#cb-lib-search');
-      if (next) {
-        next.focus();
-        next.setSelectionRange(pos, pos);
-      }
+      renderLibraryList();
     });
 
     for (const btn of container.querySelectorAll<HTMLButtonElement>('[data-lib-tag]')) {
       btn.addEventListener('click', () => {
         libFilter = btn.dataset['libTag'] ?? 'All';
-        paint();
-      });
-    }
-    for (const btn of container.querySelectorAll<HTMLButtonElement>('[data-lib-add]')) {
-      btn.addEventListener('click', () => {
-        const picked = filteredLib[Number(btn.dataset['libAdd'])];
-        if (!picked) return;
-        selected.push({
-          id: `${picked.id}_${Date.now()}_${selected.length}`,
-          name: picked.name,
-          mode: picked.mode,
-          targetValue: picked.targetValue,
-          focusAreas: [...picked.focusAreas],
-          instructions: [...picked.instructions],
-          kcalEstimate: picked.kcalEstimate,
-          ...(picked.cameraId ? { cameraId: picked.cameraId } : {}),
-          ...(picked.sets ? { sets: picked.sets } : {}),
-        });
-        errorMsg = '';
-        paint();
+        for (const b of container.querySelectorAll<HTMLButtonElement>('[data-lib-tag]')) {
+          b.classList.toggle('is-active', (b.dataset['libTag'] ?? 'All') === libFilter);
+        }
+        renderLibraryList();
       });
     }
     for (const btn of container.querySelectorAll<HTMLButtonElement>('[data-mv-up]')) {
@@ -386,6 +402,7 @@ export function renderCustomBuilderView(
         restTimerSec,
         exercises: selected,
         createdAtISO: existing?.createdAtISO ?? new Date().toISOString(),
+        updatedAtISO: new Date().toISOString(),
       };
       const nextProfile = structuredClone(ctx.profile);
       const list = (nextProfile.customPrograms ?? []).filter((c) => c.id !== id);

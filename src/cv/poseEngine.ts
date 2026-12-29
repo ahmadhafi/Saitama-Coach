@@ -1,7 +1,10 @@
 import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
+import { resolveAppBaseUrl } from '../utils/baseUrl';
 import { PoseSmoother } from './math';
 import { initRustBiomechanics, isRustWasmReady, rustSmoothLandmarks } from './rustWasm';
 import type { NormalizedLandmark } from './types';
+
+export { resolveAppBaseUrl };
 
 export interface PoseEngineState {
   status: 'idle' | 'loading_model' | 'starting_camera' | 'running' | 'error';
@@ -13,17 +16,15 @@ export interface PoseEngineState {
   facingMode: 'user' | 'environment';
 }
 
-export function resolveAppBaseUrl(): string {
-  const manifestEl = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
-  if (manifestEl?.href) {
-    return new URL('.', manifestEl.href).href;
-  }
-  return new URL('./', window.location.href).href;
-}
+// Module-level singleton PoseLandmarker so a 16-exercise workout never reloads 9MB model / creates 16 WebGL contexts
+let sharedLandmarker: PoseLandmarker | null = null;
+let sharedDelegate: 'GPU' | 'CPU' | null = null;
+let sharedLoadPromise: Promise<void> | null = null;
+let sharedLastDetectTs = 0;
 
 export class LocalPoseEngine {
-  private landmarker: PoseLandmarker | null = null;
-  private delegate: 'GPU' | 'CPU' | null = null;
+  private landmarker: PoseLandmarker | null = sharedLandmarker;
+  private delegate: 'GPU' | 'CPU' | null = sharedDelegate;
   private stream: MediaStream | null = null;
   private videoEl: HTMLVideoElement | null = null;
   private rafId: number | null = null;
@@ -81,41 +82,56 @@ export class LocalPoseEngine {
     // Initialize zero-dependency Rust 3D biomechanics WASM in parallel
     await initRustBiomechanics(baseUrl);
 
-    if (this.landmarker) return;
+    if (sharedLandmarker) {
+      this.landmarker = sharedLandmarker;
+      this.delegate = sharedDelegate;
+      return;
+    }
+
     this.emitState('loading_model');
 
-    const wasmRoot = `${baseUrl}mediapipe/wasm`;
-    const modelUrl = `${baseUrl}mediapipe/models/pose_landmarker_full.task`;
+    if (!sharedLoadPromise) {
+      sharedLoadPromise = (async () => {
+        const wasmRoot = `${baseUrl}mediapipe/wasm`;
+        const modelUrl = `${baseUrl}mediapipe/models/pose_landmarker_full.task`;
+        const vision = await FilesetResolver.forVisionTasks(wasmRoot);
 
-    const vision = await FilesetResolver.forVisionTasks(wasmRoot);
+        const commonOpts = {
+          runningMode: 'VIDEO' as const,
+          numPoses: 1,
+          minPoseDetectionConfidence: 0.55,
+          minPosePresenceConfidence: 0.55,
+          minTrackingConfidence: 0.55,
+        };
 
-    const commonOpts = {
-      runningMode: 'VIDEO' as const,
-      numPoses: 1,
-      minPoseDetectionConfidence: 0.55,
-      minPosePresenceConfidence: 0.55,
-      minTrackingConfidence: 0.55,
-    };
-
-    try {
-      this.landmarker = await PoseLandmarker.createFromOptions(vision, {
-        baseOptions: {
-          modelAssetPath: modelUrl,
-          delegate: 'GPU',
-        },
-        ...commonOpts,
+        try {
+          sharedLandmarker = await PoseLandmarker.createFromOptions(vision, {
+            baseOptions: {
+              modelAssetPath: modelUrl,
+              delegate: 'GPU',
+            },
+            ...commonOpts,
+          });
+          sharedDelegate = 'GPU';
+        } catch {
+          sharedLandmarker = await PoseLandmarker.createFromOptions(vision, {
+            baseOptions: {
+              modelAssetPath: modelUrl,
+              delegate: 'CPU',
+            },
+            ...commonOpts,
+          });
+          sharedDelegate = 'CPU';
+        }
+      })().catch((err) => {
+        sharedLoadPromise = null;
+        throw err;
       });
-      this.delegate = 'GPU';
-    } catch {
-      this.landmarker = await PoseLandmarker.createFromOptions(vision, {
-        baseOptions: {
-          modelAssetPath: modelUrl,
-          delegate: 'CPU',
-        },
-        ...commonOpts,
-      });
-      this.delegate = 'CPU';
     }
+
+    await sharedLoadPromise;
+    this.landmarker = sharedLandmarker;
+    this.delegate = sharedDelegate;
   }
 
   private async requestWakeLock(): Promise<void> {
@@ -238,7 +254,9 @@ export class LocalPoseEngine {
     if (video.readyState >= 2 && video.currentTime !== this.lastVideoTime) {
       this.lastVideoTime = video.currentTime;
       const t0 = performance.now();
-      const result = this.landmarker.detectForVideo(video, t0);
+      const detectTs = Math.max(t0, sharedLastDetectTs + 1);
+      sharedLastDetectTs = detectTs;
+      const result = this.landmarker.detectForVideo(video, detectTs);
       const t1 = performance.now();
       const inferenceMs = t1 - t0;
 
@@ -316,11 +334,9 @@ export class LocalPoseEngine {
   }
 
   dispose(): void {
+    // Stop camera & wake lock, but keep sharedLandmarker warm in memory for instant next exercise
     this.stop();
-    if (this.landmarker) {
-      this.landmarker.close();
-      this.landmarker = null;
-      this.delegate = null;
-    }
+    this.onLandmarks = null;
+    this.onState = null;
   }
 }

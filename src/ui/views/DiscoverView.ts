@@ -1,8 +1,11 @@
+import { buildStructuredProgramSteps, estimateProgramMins } from '../../domain/programStructure';
 import {
   WORKOUT_PROGRAMS,
   type ChallengeCategory,
 } from '../../domain/workouts';
+import { getLang, t, tFocus } from '../../i18n/translations';
 import type { AppContext } from '../context';
+import { escapeHtml } from '../utils/html';
 import { renderPlanView } from './PlanView';
 import { PracticeViewController } from './PracticeView';
 import { renderRunsView } from './RunsView';
@@ -13,6 +16,14 @@ const CATEGORIES: ReadonlyArray<ChallengeCategory> = [
   'Lose Weight',
   'Full Body',
 ];
+
+function translateCategory(cat: ChallengeCategory, isId: boolean): string {
+  if (!isId) return cat;
+  if (cat === 'All') return 'Semua';
+  if (cat === 'Build Muscle') return 'Bangun Otot';
+  if (cat === 'Lose Weight') return 'Bakar Lemak';
+  return 'Seluruh Tubuh';
+}
 
 export type DiscoverSubTab = 'challenges' | 'ai_coach' | 'plan' | 'runs';
 
@@ -28,15 +39,16 @@ export class DiscoverViewController {
   render(container: HTMLElement, ctx: AppContext, initialTab?: DiscoverSubTab): void {
     if (initialTab) this.subTab = initialTab;
     this.dispose();
+    const isId = getLang() === 'id';
 
     const subNavHtml = `
       <div class="panel stack-sm">
-        <div class="kicker">Discover Programs & Tools</div>
+        <div class="kicker">${isId ? 'Jelajah Program & Fitur AI' : 'Discover Programs & Tools'}</div>
         <div class="scroll-strip">
-          <button class="pill-tab ${this.subTab === 'challenges' ? 'is-active' : ''}" data-disc-tab="challenges">Challenges</button>
-          <button class="pill-tab ${this.subTab === 'plan' ? 'is-active' : ''}" data-disc-tab="plan">No-Gym Plan</button>
-          <button class="pill-tab ${this.subTab === 'ai_coach' ? 'is-active' : ''}" data-disc-tab="ai_coach">AI Form Coach</button>
-          <button class="pill-tab ${this.subTab === 'runs' ? 'is-active' : ''}" data-disc-tab="runs">Runs & GPX</button>
+          <button class="pill-tab ${this.subTab === 'challenges' ? 'is-active' : ''}" data-disc-tab="challenges">${isId ? 'Program' : 'Challenges'}</button>
+          <button class="pill-tab ${this.subTab === 'plan' ? 'is-active' : ''}" data-disc-tab="plan">${isId ? 'Rencana 52 Minggu' : 'No-Gym Plan'}</button>
+          <button class="pill-tab ${this.subTab === 'ai_coach' ? 'is-active' : ''}" data-disc-tab="ai_coach">${isId ? 'AI Kamera Postur' : 'AI Form Coach'}</button>
+          <button class="pill-tab ${this.subTab === 'runs' ? 'is-active' : ''}" data-disc-tab="runs">${isId ? 'Lari & GPX' : 'Runs & GPX'}</button>
         </div>
       </div>
     `;
@@ -75,7 +87,7 @@ export class DiscoverViewController {
         <div class="scroll-strip">
           ${CATEGORIES.map(
             (cat) =>
-              `<button class="pill-tab ${cat === this.category ? 'is-active' : ''}" data-cat="${cat}">${cat}</button>`,
+              `<button class="pill-tab ${cat === this.category ? 'is-active' : ''}" data-cat="${cat}">${translateCategory(cat, isId)}</button>`,
           ).join('')}
         </div>
 
@@ -83,18 +95,23 @@ export class DiscoverViewController {
           ${filtered
             .map((p) => {
               const day = ctx.profile.challengeProgress?.[p.id] ?? 1;
+              const structuredSteps = buildStructuredProgramSteps(p);
+              const estMins = estimateProgramMins(structuredSteps);
+              const focusLabel = p.isChallenge
+                ? `${p.daysTotal} ${isId ? 'HARI' : 'DAYS'}`
+                : tFocus(p.bodyFocus ?? p.category);
               return `
                 <div class="hw-challenge-card tone-${p.cardTone}" style="min-width:0;max-width:none;width:100%">
-                  <img class="hw-card-bg" src="${p.image}" alt="${p.title}" loading="lazy" />
+                  <img class="hw-card-bg" src="${escapeHtml(p.image)}" alt="${escapeHtml(p.title)}" loading="lazy" />
                   <div class="hw-card-scrim"></div>
                   <div class="hw-card-content">
                     <div>
-                      <div class="hw-hero-kicker">${p.isChallenge ? `${p.daysTotal} DAYS` : p.bodyFocus ?? p.category} &nbsp;|&nbsp; ${p.equipment}</div>
-                      <div class="hw-card-title">${p.title}</div>
-                      <p class="hw-card-sub">${p.subtitle}</p>
-                      <div class="small tabular" style="margin-top:8px;color:rgba(255,255,255,0.88)">${p.durationMins} mins &nbsp;&bull;&nbsp; ${p.exercises.length} Exercises</div>
+                      <div class="hw-hero-kicker">${escapeHtml(focusLabel)} &nbsp;|&nbsp; ${escapeHtml(p.equipment)}</div>
+                      <div class="hw-card-title">${escapeHtml(p.title)}</div>
+                      <p class="hw-card-sub">${escapeHtml(p.subtitle)}</p>
+                      <div class="small tabular" style="margin-top:8px;color:rgba(255,255,255,0.88)">${estMins} ${t('mins')} &nbsp;&bull;&nbsp; ${structuredSteps.length} ${t('exercises')}</div>
                     </div>
-                    <button class="hw-card-cta hw-card-cta-full" data-open-prog="${p.id}">${p.isChallenge ? `START DAY ${day}` : 'START WORKOUT'} &rarr;</button>
+                    <button class="hw-card-cta hw-card-cta-full" data-open-prog="${escapeHtml(p.id)}">${p.isChallenge ? `${t('start_day')} ${day}` : (isId ? 'MULAI LATIHAN' : 'START WORKOUT')} &rarr;</button>
                   </div>
                 </div>
               `;

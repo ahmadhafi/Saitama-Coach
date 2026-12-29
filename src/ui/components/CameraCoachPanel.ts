@@ -1,9 +1,10 @@
 import { VoiceCoach } from '../../audio/voiceCoach';
 import { getLang, translateBanner } from '../../i18n/translations';
 import { renderPoseOverlay } from '../../cv/debugOverlay';
-import { renderExerciseVisual } from '../../cv/exercises/movementVisuals';
+import { renderExerciseVisual, resolveMovementVisualId } from '../../cv/exercises/movementVisuals';
 import { getCameraExerciseSpec } from '../../cv/exercises';
 import { LocalPoseEngine } from '../../cv/poseEngine';
+import { escapeHtml } from '../utils/html';
 import type {
   CameraExerciseId,
   ExerciseAnalyzer,
@@ -32,9 +33,113 @@ export interface CameraCoachPanelOptions {
   onCancel?(): void;
 }
 
+interface ResolvedGuidance {
+  stageLabel: string;
+  countedRules: string[];
+  rejectedRules: string[];
+  cameraAngle: string;
+  cameraHeight: string;
+  cameraDistance: string;
+  orientationHint: string;
+  disclosure: string;
+}
+
+function resolveExerciseGuidance(
+  displayName: string,
+  spec: ReturnType<typeof getCameraExerciseSpec>,
+  lang: 'id' | 'en',
+): ResolvedGuidance {
+  const visId = resolveMovementVisualId(displayName, spec.id);
+  const isId = lang === 'id';
+
+  // Dedicated guidance when a specialized cardio, stretch, or forearm exercise shares an underlying biomechanics analyzer
+  if (visId === 'jumping_jacks') {
+    return {
+      stageLabel: isId ? 'Kardio Aerobik' : 'Aerobic Cardio',
+      countedRules: isId
+        ? ['Lompat buka kaki selebar bahu sambil angkat kedua tangan di atas kepala', 'Mendarat empuk di ujung kaki dengan ritme stabil']
+        : ['Jump feet shoulder-width while raising both arms overhead', 'Land softly on balls of feet with steady rhythm'],
+      rejectedRules: isId
+        ? ['Tangan tidak naik melewati bahu', 'Postur membungkuk atau keluar dari bingkai kamera']
+        : ['Arms fail to lift past shoulder height', 'Slouched posture or stepping out of camera frame'],
+      cameraAngle: isId ? 'Menghadap depan penuh' : 'Full front view',
+      cameraHeight: isId ? 'Setinggi pinggang / dada' : 'Waist to chest height',
+      cameraDistance: '2.2–3.0 m',
+      orientationHint: isId ? 'Pastikan ujung kepala hingga kaki terlihat saat tangan diangkat penuh.' : 'Ensure head-to-toe visibility with arms raised overhead.',
+      disclosure: isId ? 'AI memantau bukaan lengan & kestabilan badan secara real-time di perangkat.' : 'AI tracks arm elevation & torso stability locally on-device.',
+    };
+  }
+  if (visId === 'high_knees' || visId === 'butt_kicks' || visId === 'skater_hop' || visId === 'burpee' || visId === 'mountain_climber') {
+    return {
+      stageLabel: isId ? 'Kardio & Pembakaran Lemak' : 'Cardio & Fat Burn',
+      countedRules: isId
+        ? ['Jaga ritme gerakan penuh dengan kontrol otot inti', 'Pertahankan postur tegak dan pendaratan lembut']
+        : ['Maintain full range of motion with braced core', 'Keep steady tempo and soft controlled landings'],
+      rejectedRules: isId
+        ? ['Gerakan setengah / terlalu pendek', 'Bahu merosot atau pinggul turun tidak terkontrol']
+        : ['Half-range shortened reps', 'Dropping hips or collapsing posture'],
+      cameraAngle: visId === 'mountain_climber' || visId === 'burpee' ? (isId ? 'Tampak samping sejajar matras' : 'Side profile at mat level') : (isId ? 'Tampak depan atau 45°' : 'Front or 45° angle'),
+      cameraHeight: visId === 'mountain_climber' ? (isId ? 'Rendah sejajar lantai' : 'Low near floor') : (isId ? 'Setinggi pinggang' : 'Waist height'),
+      cameraDistance: '2.0–2.8 m',
+      orientationHint: isId ? 'Posisikan seluruh tubuh di tengah layar kamera.' : 'Keep your entire body centered inside the camera frame.',
+      disclosure: isId ? 'AI memantau ritme, rentang gerak, dan kestabilan postur lokal di perangkat.' : 'AI tracks cadence, range of motion, and alignment locally on-device.',
+    };
+  }
+  if (visId === 'wrist_curl') {
+    return {
+      stageLabel: isId ? 'Lengan Bawah (Forearm)' : 'Forearms',
+      countedRules: isId
+        ? ['Tumpukan lengan bawah rapat di atas paha / bangku', 'Tekuk & angkat hanya pergelangan tangan dengan kontrol penuh']
+        : ['Keep forearms anchored flat on thighs or bench', 'Curl strictly through the wrists with full control'],
+      rejectedRules: isId
+        ? ['Mengayunkan siku atau bahu untuk mengangkat beban', 'Gerakan terlalu cepat tanpa kontrol turun']
+        : ['Swinging elbows or shoulders to heave weight', 'Dropping weight rapidly without eccentric control'],
+      cameraAngle: isId ? 'Tampak samping / 45°' : 'Side or 45° angle',
+      cameraHeight: isId ? 'Setinggi lutut / paha' : 'Knee / thigh height',
+      cameraDistance: '1.5–2.2 m',
+      orientationHint: isId ? 'Pastikan lengan bawah dan pergelangan tangan terlihat jelas di layar.' : 'Keep forearms and wrists clearly visible in frame.',
+      disclosure: isId ? 'Gunakan beban dumbbell ringan agar tendon pergelangan tetap aman.' : 'Use light dumbbell load to protect wrist tendons.',
+    };
+  }
+  if (
+    visId === 'cobra_stretch' ||
+    visId === 'child_pose' ||
+    visId === 'side_lying_stretch' ||
+    visId === 'quad_stretch' ||
+    visId === 'hamstring_stretch' ||
+    visId === 'chest_stretch'
+  ) {
+    return {
+      stageLabel: isId ? 'Peregangan & Mobilitas' : 'Mobility & Stretch',
+      countedRules: isId
+        ? ['Tahan posisi peregangan secara tenang tanpa memantul', 'Tarik napas dalam melalui hidung dan hembuskan perlahan']
+        : ['Hold the stretch smoothly without bouncing', 'Breathe deeply through the nose and relax into the stretch'],
+      rejectedRules: isId
+        ? ['Memaksa peregangan hingga terasa nyeri tajam', 'Menahan napas atau postur tidak stabil']
+        : ['Forcing into sharp joint pain', 'Holding breath or collapsing alignment'],
+      cameraAngle: isId ? 'Tampak samping penuh' : 'Full side profile',
+      cameraHeight: isId ? 'Sejajar matras / pinggang' : 'Mat or waist height',
+      cameraDistance: '2.0–2.5 m',
+      orientationHint: isId ? 'Masuk seluruh tubuh ke kamera agar timer tahan berjalan otomatis.' : 'Stay fully visible in frame so the hold timer runs smoothly.',
+      disclosure: isId ? 'Timer AI hanya berjalan saat tubuh berada dalam bingkai dengan postur stabil.' : 'AI hold timer counts only while your body stays aligned in frame.',
+    };
+  }
+
+  return {
+    stageLabel: spec.stageLabel,
+    countedRules: spec.countedRules,
+    rejectedRules: spec.rejectedRules,
+    cameraAngle: spec.cameraAngle,
+    cameraHeight: spec.cameraHeight,
+    cameraDistance: spec.cameraDistance,
+    orientationHint: spec.orientationHint,
+    disclosure: spec.unjudgedDisclosure,
+  };
+}
+
 /**
  * Two-step camera coach implementing the user's explicit rule:
- * 1) "Lead by Example" animated skeletal demonstration + form checkpoints first.
+ * 1) "Lead by Example" animated demonstration + form checkpoints first.
  * 2) Active camera tracking (with optional side-by-side target guide, debug overlay,
  *    debug simulation presets, strict fault rejection, voice cues, and manual fallback).
  */
@@ -52,7 +157,7 @@ export class CameraCoachPanel {
   private latestLandmarks: NormalizedLandmark[] | null = null;
   private latestAnalysis: FrameAnalysis | null = null;
   private cameraError: string | null = null;
-  private cameraStatusText = 'Ready';
+  private cameraStatusText = getLang() === 'id' ? 'Siap' : 'Ready';
   private engineDelegate: 'GPU' | 'CPU' | null = null;
   private engineRustWasm = false;
   private latestHas3DWorld = false;
@@ -105,58 +210,65 @@ export class CameraCoachPanel {
 
   private renderDemoPhase(): void {
     const s = this.spec;
+    const lang = getLang();
+    const isId = lang === 'id';
     const displayName = this.opts.exerciseTitle ?? s.name;
+    const g = resolveExerciseGuidance(displayName, s, lang);
+
     this.opts.container.innerHTML = `
       <div class="stack">
         <div class="panel stack-sm">
           <div class="row-between">
             <div>
-              <div class="kicker">Step 1 of 2 — Lead by Example (${s.stageLabel})</div>
-              <h2>${displayName} — Target Form Demonstration</h2>
+              <div class="kicker">${isId ? 'Langkah 1 dari 2 — Contoh Gerakan' : 'Step 1 of 2 — Lead by Example'} (${escapeHtml(g.stageLabel)})</div>
+              <h2>${escapeHtml(displayName)} — ${isId ? 'Panduan Form Benar' : 'Target Form Demonstration'}</h2>
             </div>
-            <div class="muted small tabular">Target: ${this.opts.targetRepsLabel}</div>
+            <div class="muted small tabular">Target: ${escapeHtml(this.opts.targetRepsLabel)}</div>
           </div>
-          <p class="small muted">Watch one clean rep before we count yours. Reps with incomplete depth or a major form error will not be counted and will trigger a voice correction.</p>
+          <p class="small muted">${
+            isId
+              ? 'Perhatikan contoh gerakan sebelum mulai. Repetisi yang kurang dalam atau salah postur tidak akan dihitung dan akan diberi koreksi suara AI.'
+              : 'Watch one clean rep before we count yours. Reps with incomplete depth or a major form error will not be counted and will trigger a voice correction.'
+          }</p>
 
           <div class="demo-canvas-wrap">
             <canvas id="lead-demo-canvas" class="demo-canvas" width="640" height="320"></canvas>
           </div>
-          <div class="small muted">${s.demoViewBoxNote}</div>
+
+          <div class="row">
+            <button id="btn-start-camera-set" class="btn btn-primary" style="flex:1">${isId ? 'Mulai Kamera AI' : 'Start Camera Set'}</button>
+            <button id="btn-demo-manual" class="btn">${isId ? 'Catat Manual' : 'Log Manually'}</button>
+            ${this.opts.onCancel ? `<button id="btn-demo-cancel" class="btn">${isId ? 'Kembali' : 'Back'}</button>` : ''}
+          </div>
 
           <div class="grid-2">
             <div class="panel-alt stack-sm">
-              <h3>Counted Form Rules</h3>
+              <h3>${isId ? 'Form yang Dihitung' : 'Counted Form Rules'}</h3>
               <ul class="clean-list">
-                ${s.countedRules.map((r) => `<li>${r}</li>`).join('')}
+                ${g.countedRules.map((r) => `<li>${escapeHtml(r)}</li>`).join('')}
               </ul>
             </div>
             <div class="panel-alt stack-sm">
-              <h3>Not Counted (Major Faults)</h3>
+              <h3>${isId ? 'Tidak Dihitung (Kesalahan)' : 'Not Counted (Major Faults)'}</h3>
               <ul class="clean-list">
-                ${s.rejectedRules.map((r) => `<li>${r}</li>`).join('')}
+                ${g.rejectedRules.map((r) => `<li>${escapeHtml(r)}</li>`).join('')}
               </ul>
             </div>
           </div>
 
           <div class="panel-alt">
-            <h3>Camera Placement</h3>
+            <h3>${isId ? 'Posisi Kamera' : 'Camera Placement'}</h3>
             <div class="small muted">
-              <strong>Angle:</strong> ${s.cameraAngle} &nbsp;|&nbsp;
-              <strong>Height:</strong> ${s.cameraHeight} &nbsp;|&nbsp;
-              <strong>Distance:</strong> ${s.cameraDistance}
+              <strong>${isId ? 'Sudut' : 'Angle'}:</strong> ${escapeHtml(g.cameraAngle)} &nbsp;|&nbsp;
+              <strong>${isId ? 'Tinggi' : 'Height'}:</strong> ${escapeHtml(g.cameraHeight)} &nbsp;|&nbsp;
+              <strong>${isId ? 'Jarak' : 'Distance'}:</strong> ${escapeHtml(g.cameraDistance)}
             </div>
-            <p class="small muted" style="margin-top:6px;margin-bottom:0">${s.orientationHint}</p>
+            <p class="small muted" style="margin-top:6px;margin-bottom:0">${escapeHtml(g.orientationHint)}</p>
           </div>
 
           <p class="disclosure-note" style="margin:0">
-            <strong>Camera limitation:</strong> ${s.unjudgedDisclosure}
+            <strong>${isId ? 'Catatan AI Kamera' : 'Camera Note'}:</strong> ${escapeHtml(g.disclosure)}
           </p>
-
-          <div class="row">
-            <button id="btn-start-camera-set" class="btn btn-primary">Start Camera Set</button>
-            <button id="btn-demo-manual" class="btn">Log Manually Instead</button>
-            ${this.opts.onCancel ? '<button id="btn-demo-cancel" class="btn">Back</button>' : ''}
-          </div>
         </div>
       </div>
     `;
@@ -209,28 +321,33 @@ export class CameraCoachPanel {
 
   private renderManualPhase(): void {
     const s = this.spec;
+    const isId = getLang() === 'id';
     const displayName = this.opts.exerciseTitle ?? s.name;
     this.opts.container.innerHTML = `
       <div class="panel stack-sm">
-        <div class="kicker">Manual Fallback — ${displayName}</div>
-        <h2>Log Set Manually</h2>
-        <p class="small muted">Use manual logging when room lighting, framing distance, or camera permissions prevent reliable pose tracking.</p>
+        <div class="kicker">${isId ? 'Catat Manual' : 'Manual Fallback'} — ${escapeHtml(displayName)}</div>
+        <h2>${isId ? 'Catat Set Secara Manual' : 'Log Set Manually'}</h2>
+        <p class="small muted">${
+          isId
+            ? 'Gunakan pencatatan manual bila pencahayaan ruangan, jarak kamera, atau izin kamera belum memungkinkan.'
+            : 'Use manual logging when room lighting, framing distance, or camera permissions prevent reliable pose tracking.'
+        }</p>
         <div class="grid-2">
           <div class="field">
-            <label for="manual-reps">Completed clean reps (${this.opts.targetRepsLabel})</label>
+            <label for="manual-reps">${isId ? 'Repetisi / detik benar' : 'Completed clean reps'} (${escapeHtml(this.opts.targetRepsLabel)})</label>
             <input id="manual-reps" class="input tabular" type="number" min="0" max="200" value="10" />
           </div>
           <div class="field">
-            <label for="manual-form">Self-checked form quality</label>
+            <label for="manual-form">${isId ? 'Kualitas postur' : 'Self-checked form quality'}</label>
             <select id="manual-form" class="select">
-              <option value="yes">All reps met full range and clean form</option>
-              <option value="no">Form broke down / incomplete depth on any rep</option>
+              <option value="yes">${isId ? 'Semua repetisi penuh & form rapi' : 'All reps met full range and clean form'}</option>
+              <option value="no">${isId ? 'Ada repetisi yang kurang rapi / dangkal' : 'Form broke down / incomplete depth on any rep'}</option>
             </select>
           </div>
         </div>
         <div class="row">
-          <button id="btn-manual-save" class="btn btn-primary">Save Set</button>
-          <button id="btn-manual-back" class="btn">Back to Demo</button>
+          <button id="btn-manual-save" class="btn btn-primary">${isId ? 'Simpan Set' : 'Save Set'}</button>
+          <button id="btn-manual-back" class="btn">${isId ? 'Kembali ke Demo' : 'Back to Demo'}</button>
         </div>
       </div>
     `;
@@ -257,22 +374,25 @@ export class CameraCoachPanel {
 
   private renderActivePhase(): void {
     const s = this.spec;
+    const lang = getLang();
+    const isId = lang === 'id';
     const displayName = this.opts.exerciseTitle ?? s.name;
+    const g = resolveExerciseGuidance(displayName, s, lang);
     const presets = s.getSimulationPresets();
 
     this.opts.container.innerHTML = `
       <div class="stack">
         <div class="stack-sm">
           <div class="row-between">
-            <div class="kicker" style="margin:0">${displayName}</div>
-            <div id="cam-status-line" class="small muted">${this.cameraStatusText}</div>
+            <div class="kicker" style="margin:0">${escapeHtml(displayName)}</div>
+            <div id="cam-status-line" class="small muted">${escapeHtml(this.cameraStatusText)}</div>
           </div>
           <div class="scroll-strip">
-            <button id="btn-flip-cam" class="btn btn-sm">Flip Camera</button>
-            <button id="btn-toggle-guide" class="btn btn-sm ${this.guideEnabled ? 'btn-active' : ''}">Guide: ${this.guideEnabled ? 'On' : 'Off'}</button>
-            <button id="btn-toggle-voice" class="btn btn-sm ${this.opts.voiceCoach.isEnabled() ? 'btn-active' : ''}">Voice: ${this.opts.voiceCoach.isEnabled() ? 'On' : 'Off'}</button>
+            <button id="btn-flip-cam" class="btn btn-sm">${isId ? 'Balik Kamera' : 'Flip Camera'}</button>
+            <button id="btn-toggle-guide" class="btn btn-sm ${this.guideEnabled ? 'btn-active' : ''}">${isId ? 'Panduan' : 'Guide'}: ${this.guideEnabled ? (isId ? 'Aktif' : 'On') : (isId ? 'Mati' : 'Off')}</button>
+            <button id="btn-toggle-voice" class="btn btn-sm ${this.opts.voiceCoach.isEnabled() ? 'btn-active' : ''}">${isId ? 'Suara AI' : 'Voice'}: ${this.opts.voiceCoach.isEnabled() ? (isId ? 'Aktif' : 'On') : (isId ? 'Mati' : 'Off')}</button>
             <button id="btn-toggle-debug" class="btn btn-sm ${this.debugEnabled ? 'btn-active' : ''}">Debug: ${this.debugEnabled ? 'On' : 'Off'}</button>
-            <button id="btn-toggle-demo" class="btn btn-sm">Watch Demo</button>
+            <button id="btn-toggle-demo" class="btn btn-sm">${isId ? 'Lihat Demo' : 'Watch Demo'}</button>
           </div>
         </div>
 
@@ -289,23 +409,23 @@ export class CameraCoachPanel {
             </div>
 
             <div class="row">
-              <button id="btn-finish-set" class="btn btn-primary" style="flex:1">Save Set</button>
-              <button id="btn-switch-manual" class="btn">Log Manually</button>
+              <button id="btn-finish-set" class="btn btn-primary" style="flex:1">${isId ? 'Simpan Set' : 'Save Set'}</button>
+              <button id="btn-switch-manual" class="btn">${isId ? 'Catat Manual' : 'Log Manually'}</button>
             </div>
 
             <div id="debug-sim-panel" class="panel-alt stack-sm" style="${this.debugEnabled ? '' : 'display:none'}">
               <div class="row-between">
-                <h3>Debug Form Simulator</h3>
-                <span class="small muted">Runs exact analyzer state machine</span>
+                <h3>${isId ? 'Simulator Form (Debug)' : 'Debug Form Simulator'}</h3>
+                <span class="small muted">${isId ? 'Uji mesin analisis AI' : 'Runs exact analyzer state machine'}</span>
               </div>
               <div class="sim-row">
                 ${presets
                   .map(
                     (p) =>
-                      `<button class="btn btn-sm" data-sim-id="${p.id}" title="${p.description}">${p.label}</button>`,
+                      `<button class="btn btn-sm" data-sim-id="${escapeHtml(p.id)}" title="${escapeHtml(p.description)}">${escapeHtml(p.label)}</button>`,
                   )
                   .join('')}
-                <button id="btn-sim-reset" class="btn btn-sm">Reset Reps</button>
+                <button id="btn-sim-reset" class="btn btn-sm">${isId ? 'Reset Rep' : 'Reset Reps'}</button>
               </div>
             </div>
           </div>
@@ -314,28 +434,28 @@ export class CameraCoachPanel {
             <div id="rep-readout-card" class="rep-readout-card">
               <div class="rep-hud-top">
                 <div class="rep-count-box">
-                  <div class="kicker" style="margin:0">REPS</div>
+                  <div class="kicker" style="margin:0">${isId ? 'REP' : 'REPS'}</div>
                   <div id="rep-count-num" class="rep-big-number">0</div>
                   <div id="rep-leg-line" class="small muted tabular"></div>
                 </div>
                 <div class="rep-cue-box">
-                  <div id="rep-target-line" class="rep-target-line">Target: ${this.opts.targetRepsLabel}</div>
-                  <div id="cue-banner" class="cue-banner">STAND BY</div>
-                  <div id="cue-sub" class="cue-sub">Initializing Full 3D pose model...</div>
+                  <div id="rep-target-line" class="rep-target-line">Target: ${escapeHtml(this.opts.targetRepsLabel)}</div>
+                  <div id="cue-banner" class="cue-banner">${isId ? 'SIAP' : 'STAND BY'}</div>
+                  <div id="cue-sub" class="cue-sub">${isId ? 'Menyiapkan model AI Pose 3D...' : 'Initializing Full 3D pose model...'}</div>
                 </div>
               </div>
               <div class="rejected-strip">
-                <span id="rejected-count-txt">Uncounted faults: 0</span>
-                <span id="phase-label-txt">PHASE: SETUP</span>
+                <span id="rejected-count-txt">${isId ? 'Kesalahan tidak dihitung' : 'Uncounted faults'}: 0</span>
+                <span id="phase-label-txt">${isId ? 'FASE: PERSIAPAN' : 'PHASE: SETUP'}</span>
               </div>
             </div>
 
             <div class="panel-alt stack-sm">
               <div class="row-between">
-                <span class="small"><strong>Angle:</strong> <span id="primary-angle-txt" class="tabular">--</span></span>
-                <span class="small muted">Side: <span id="detected-side-txt">--</span></span>
+                <span class="small"><strong>${isId ? 'Sudut' : 'Angle'}:</strong> <span id="primary-angle-txt" class="tabular">--</span></span>
+                <span class="small muted">${isId ? 'Sisi' : 'Side'}: <span id="detected-side-txt">--</span></span>
               </div>
-              <p class="small muted" style="margin:0">${s.unjudgedDisclosure}</p>
+              <p class="small muted" style="margin:0">${escapeHtml(g.disclosure)}</p>
             </div>
           </div>
         </div>
@@ -351,7 +471,7 @@ export class CameraCoachPanel {
     this.opts.container.querySelector('#btn-toggle-guide')?.addEventListener('click', (e) => {
       this.guideEnabled = !this.guideEnabled;
       const btn = e.currentTarget as HTMLButtonElement;
-      btn.textContent = `Guide: ${this.guideEnabled ? 'On' : 'Off'}`;
+      btn.textContent = `${isId ? 'Panduan' : 'Guide'}: ${this.guideEnabled ? (isId ? 'Aktif' : 'On') : (isId ? 'Mati' : 'Off')}`;
       btn.classList.toggle('btn-active', this.guideEnabled);
       const wrap = this.opts.container.querySelector<HTMLElement>('#guide-pip-wrap');
       if (wrap) wrap.style.display = this.guideEnabled ? '' : 'none';
@@ -378,7 +498,7 @@ export class CameraCoachPanel {
         );
       }
       const btn = e.currentTarget as HTMLButtonElement;
-      btn.textContent = `Voice: ${next ? 'On' : 'Off'}`;
+      btn.textContent = `${isId ? 'Suara AI' : 'Voice'}: ${next ? (isId ? 'Aktif' : 'On') : (isId ? 'Mati' : 'Off')}`;
       btn.classList.toggle('btn-active', next);
     });
 

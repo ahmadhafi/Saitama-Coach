@@ -1,0 +1,54 @@
+import{_ as e,v as t}from"./index-Di8uH-IM.js";import{t as n}from"./CameraCoachPanel-BFP82Iuv.js";var r=class{cameraPanel=null;activeCameraTaskIdx=null;activeTimerTaskIdx=null;timerInterval=null;timerSecLeft=0;sessionLogs=[];currentDateISO=``;completionMessages=[];dispose(){this.cameraPanel?.dispose(),this.cameraPanel=null,this.timerInterval!==null&&(window.clearInterval(this.timerInterval),this.timerInterval=null)}buildTasks(e){let n=e.prescribedToday,r=e.activeMinimumMode;if(n.isPreStart){let e={exerciseId:`squat`,name:`Bodyweight Squat (Form Test)`,targetSets:r?2:3,minReps:8,maxReps:12,unit:`reps`,weightKg:null,cameraSupported:!0,cameraId:`squat`,isFinisher:!0,isIsometric:!1},t=n.strength[0];return[e,...t?[{exerciseId:t.exerciseId,name:t.name,targetSets:2,minReps:t.minReps,maxReps:t.maxReps,unit:t.unit,weightKg:t.targetWeightKg,cameraSupported:t.cameraSupported,...t.cameraId?{cameraId:t.cameraId}:{},isFinisher:!1,isIsometric:!1}]:[]]}let i=(r?n.strength.slice(0,1):n.strength).map(e=>({exerciseId:e.exerciseId,name:e.name,targetSets:r?2:e.sets,minReps:e.minReps,maxReps:e.maxReps,unit:e.unit,weightKg:e.targetWeightKg,cameraSupported:e.cameraSupported,...e.cameraId?{cameraId:e.cameraId}:{},...e.manualReason?{manualReason:e.manualReason}:{},isFinisher:!1,isIsometric:!!t[e.exerciseId].isIsometric})),a=n.finishers.map(e=>({exerciseId:e.exerciseId,name:`${e.name} (Saitama Finisher)`,targetSets:r?1:e.suggestedSets.length,minReps:r?Math.max(4,Math.round(e.totalTargetReps*.35)):e.suggestedSets[e.suggestedSets.length-1]??10,maxReps:r?Math.max(6,Math.round(e.totalTargetReps*.45)):e.suggestedSets[0]??10,unit:`reps`,weightKg:null,cameraSupported:!0,cameraId:e.cameraId,isFinisher:!0,isIsometric:!1}));return[...i,...a]}render(t,r){this.dispose(),this.currentDateISO!==r.todayISO&&(this.currentDateISO=r.todayISO,this.sessionLogs=[...r.dayLogs[r.todayISO]?.setLogs??[]],this.completionMessages=[...r.dayLogs[r.todayISO]?.progressionMessages??[]],this.activeCameraTaskIdx=null,this.activeTimerTaskIdx=null);let i=r.prescribedToday,a=this.buildTasks(r);if(this.activeCameraTaskIdx!==null&&a[this.activeCameraTaskIdx]){let e=a[this.activeCameraTaskIdx],i=this.sessionLogs.filter(t=>t.exerciseId===e.exerciseId).length,o=e.minReps===e.maxReps?`${e.maxReps} ${e.unit}`:`${e.minReps}-${e.maxReps} ${e.unit}`;t.innerHTML=`<div id="session-camera-host"></div>`;let s=t.querySelector(`#session-camera-host`);this.cameraPanel=new n({container:s,exerciseId:e.cameraId,targetRepsLabel:`Set ${i+1}/${e.targetSets}: ${o}${e.weightKg?` @ ${e.weightKg} kg`:``}`,voiceCoach:r.voiceCoach,debugDefault:r.profile.debugOverlayDefault,guideDefault:r.profile.targetGuideDefault,onCompleteSet:n=>{this.sessionLogs.push({exerciseId:e.exerciseId,setIndex:i+1,weightKg:e.weightKg,targetReps:e.maxReps,actualReps:n.validReps,goodForm:n.goodForm,rejectedReps:n.rejectedReps,loggedVia:n.loggedVia,timestampISO:new Date().toISOString()}),this.activeCameraTaskIdx=null,this.render(t,r)},onCancel:()=>{this.activeCameraTaskIdx=null,this.render(t,r)}});return}let o=a.map((e,t)=>{let n=this.sessionLogs.filter(t=>t.exerciseId===e.exerciseId),i=e.minReps===e.maxReps?`${e.targetSets} x ${e.maxReps} ${e.unit}`:`${e.targetSets} x ${e.minReps}-${e.maxReps} ${e.unit}`,a=e.weightKg&&e.weightKg>0?` @ ${e.weightKg} kg DB`:``,o=n.map(t=>`<div class="small tabular muted">Set ${t.setIndex}: ${t.actualReps} ${e.unit}${t.weightKg?` @ ${t.weightKg} kg`:``} | ${t.goodForm?`Clean`:`Fault`}${t.rejectedReps>0?` (${t.rejectedReps} rejected)`:``} | ${t.loggedVia}</div>`).join(``);return`
+          <div class="panel stack-sm">
+            <div class="row-between">
+              <div>
+                <h3>${e.name}</h3>
+                <div class="small muted tabular">${i}${a} &nbsp;|&nbsp; Logged: ${n.length}/${e.targetSets} sets</div>
+              </div>
+              <div class="row">
+                ${e.cameraSupported&&e.cameraId?`<button class="btn btn-sm btn-primary" data-cam-idx="${t}">Start Camera Set</button>`:``}
+                ${e.isIsometric?`<button class="btn btn-sm" data-timer-idx="${t}">${this.activeTimerTaskIdx===t?`Stop Timer`:`Start ${e.maxReps}s Timer`}</button>`:``}
+                <button class="btn btn-sm" data-manual-idx="${t}">+ Log Set Manually</button>
+              </div>
+            </div>
+            ${!e.cameraSupported&&e.manualReason?`<p class="disclosure-note" style="margin:0">${e.manualReason}</p>`:``}
+            ${this.activeTimerTaskIdx===t?`<div id="iso-timer-display" class="rep-big-number" style="font-size:3.5rem;text-align:left">${this.timerSecLeft}s</div>`:``}
+            ${o?`<div class="stack-sm" style="gap:3px">${o}</div>`:``}
+            <div id="manual-form-${t}" style="display:none" class="panel-alt stack-sm">
+              <div class="grid-2">
+                <div class="field">
+                  <label>Actual ${e.unit}</label>
+                  <input id="mf-reps-${t}" class="input tabular" type="number" min="0" max="300" value="${e.maxReps}" />
+                </div>
+                ${e.weightKg!==null&&e.weightKg>0?`<div class="field"><label>Weight per DB (kg)</label><input id="mf-wt-${t}" class="input tabular" type="number" step="0.25" max="${r.profile.maxDumbbellKg}" value="${e.weightKg}" /></div>`:`<div class="field"><label>Form Quality</label><select id="mf-form-${t}" class="select"><option value="yes">Clean full range</option><option value="no">Fault / short range</option></select></div>`}
+              </div>
+              ${e.weightKg!==null&&e.weightKg>0?`<label class="small" style="display:flex;align-items:center;gap:6px"><input id="mf-good-${t}" type="checkbox" checked /> All reps reached full range with clean form</label>`:``}
+              <div class="row">
+                <button class="btn btn-sm btn-primary" data-mf-save="${t}">Save Manual Set</button>
+                <button class="btn btn-sm" data-mf-cancel="${t}">Cancel</button>
+              </div>
+            </div>
+          </div>
+        `}).join(``);t.innerHTML=`
+      <div class="stack">
+        <div class="panel stack-sm">
+          <div class="row-between">
+            <div>
+              <div class="kicker">${r.todayISO} &nbsp;|&nbsp; ${r.activeMinimumMode?`10-Minute Minimum Mode`:`Full Session`}</div>
+              <h1>${i.title}</h1>
+            </div>
+            <button id="btn-back-home" class="btn btn-sm">Back to Today</button>
+          </div>
+          <p class="small muted" style="margin:0">Camera sets show the target form demonstration first and count only clean full-range reps. Exercises where the camera cannot reliably see joint depth are explicitly labeled for manual/timer logging.</p>
+        </div>
+
+        ${o}
+
+        ${this.completionMessages.length>0?`<div class="panel stack-sm"><h3>Progression Evaluation</h3><ul class="clean-list">${this.completionMessages.map(e=>`<li>${e}</li>`).join(``)}</ul></div>`:``}
+
+        <div class="panel row-between">
+          <div class="small muted">Finish to save today's adherence log and evaluate double progression (+${r.profile.dumbbellIncrementKg} kg only when all sets hit top reps cleanly).</div>
+          <button id="btn-complete-session" class="btn btn-primary">Complete Session</button>
+        </div>
+      </div>
+    `,t.querySelector(`#btn-back-home`)?.addEventListener(`click`,()=>r.navigate(`today`));for(let e of t.querySelectorAll(`[data-cam-idx]`))e.addEventListener(`click`,()=>{let n=Number(e.dataset.camIdx);this.activeCameraTaskIdx=n,this.render(t,r)});for(let e of t.querySelectorAll(`[data-manual-idx]`))e.addEventListener(`click`,()=>{let n=e.dataset.manualIdx,r=t.querySelector(`#manual-form-${n}`);r&&(r.style.display=r.style.display===`none`?`flex`:`none`)});for(let e of t.querySelectorAll(`[data-mf-cancel]`))e.addEventListener(`click`,()=>{let n=e.dataset.mfCancel,r=t.querySelector(`#manual-form-${n}`);r&&(r.style.display=`none`)});for(let e of t.querySelectorAll(`[data-mf-save]`))e.addEventListener(`click`,()=>{let n=Number(e.dataset.mfSave),i=a[n];if(!i)return;let o=Math.max(0,Math.round(Number(t.querySelector(`#mf-reps-${n}`)?.value??i.maxReps))),s=t.querySelector(`#mf-wt-${n}`),c=s?Math.min(r.profile.maxDumbbellKg,Number(s.value)||0):i.weightKg,l=t.querySelector(`#mf-good-${n}`),u=t.querySelector(`#mf-form-${n}`),d=l?l.checked:!u||u.value===`yes`,f=this.sessionLogs.filter(e=>e.exerciseId===i.exerciseId).length;this.sessionLogs.push({exerciseId:i.exerciseId,setIndex:f+1,weightKg:c,targetReps:i.maxReps,actualReps:o,goodForm:d,rejectedReps:0,loggedVia:`manual`,timestampISO:new Date().toISOString()}),this.render(t,r)});for(let e of t.querySelectorAll(`[data-timer-idx]`))e.addEventListener(`click`,()=>{let n=Number(e.dataset.timerIdx),i=a[n];i&&(this.activeTimerTaskIdx===n?(this.dispose(),this.activeTimerTaskIdx=null,this.render(t,r)):(this.dispose(),this.activeTimerTaskIdx=n,this.timerSecLeft=i.maxReps,this.render(t,r),this.timerInterval=window.setInterval(()=>{--this.timerSecLeft;let e=t.querySelector(`#iso-timer-display`);if(e&&(e.textContent=`${Math.max(0,this.timerSecLeft)}s`),this.timerSecLeft<=0){let e=this.sessionLogs.filter(e=>e.exerciseId===i.exerciseId).length;this.sessionLogs.push({exerciseId:i.exerciseId,setIndex:e+1,weightKg:null,targetReps:i.maxReps,actualReps:i.maxReps,goodForm:!0,rejectedReps:0,loggedVia:`timer`,timestampISO:new Date().toISOString()}),r.voiceCoach.speakImmediate(`Hold complete. Set logged.`),this.activeTimerTaskIdx=null,this.render(t,r)}},1e3)))});t.querySelector(`#btn-complete-session`)?.addEventListener(`click`,async()=>{let n=[],o=structuredClone(r.profile);if(i.isPreStart)n.push(`Pre-start practice session saved. Plan progression begins Monday 4 January 2027.`);else for(let t of a){if(t.isFinisher||!t.weightKg||t.weightKg<=0)continue;let a=this.sessionLogs.filter(e=>e.exerciseId===t.exerciseId);if(a.length===0)continue;let s=e({exerciseName:t.name,currentWeightKg:t.weightKg,sets:a,prescribedSets:t.targetSets,topReps:t.maxReps,incrementKg:o.dumbbellIncrementKg,maxWeightKg:o.maxDumbbellKg,isDeload:i.isDeload,isReducedMode:i.isReducedMode||r.activeMinimumMode});n.push(s.message),s.increased&&(o.workingWeightsKg[t.exerciseId]=s.nextWeightKg)}let s={dateISO:r.todayISO,planWeek:i.planWeek,dayType:i.dayType,status:r.activeMinimumMode?`completed_minimum`:`completed`,reducedModeUsed:i.isReducedMode,...i.isReducedMode&&i.reducedReason?{reducedReason:i.reducedReason}:{},minimumModeUsed:r.activeMinimumMode,setLogs:this.sessionLogs,progressionMessages:n,notes:``,updatedAtISO:new Date().toISOString()};this.completionMessages=n,await r.store.saveProfile(o),await r.store.saveDayLog(s),await r.refreshState(!0),this.render(t,r)})}};export{r as SessionViewController};

@@ -92,12 +92,16 @@ export class CoachStore {
   }
 
   async saveProfile(profile: UserProfile): Promise<void> {
+    const stamped: UserProfile = {
+      ...profile,
+      updatedAtISO: new Date().toISOString(),
+    };
     if (this.memoryFallback || !this.db) {
-      this.memProfile = structuredClone(profile);
+      this.memProfile = structuredClone(stamped);
       return;
     }
     const tx = this.db.transaction(STORE_PROFILE, 'readwrite');
-    await reqToPromise(tx.objectStore(STORE_PROFILE).put(profile));
+    await reqToPromise(tx.objectStore(STORE_PROFILE).put(stamped));
   }
 
   async getAllDayLogs(): Promise<Record<string, DayLog>> {

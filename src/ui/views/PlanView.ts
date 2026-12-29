@@ -1,6 +1,7 @@
 import { generateIcsSchedule } from '../../domain/ics';
 import { addDaysISO, getPrescribedDay, PROGRAM_START_ISO, PROGRAM_WEEKS } from '../../domain/schedule';
 import type { AppContext } from '../context';
+import { downloadTextFile } from '../utils/html';
 
 const NOGYM_WEEKLY_SPLIT: ReadonlyArray<{
   day: string;
@@ -248,15 +249,7 @@ export function renderPlanView(container: HTMLElement, ctx: AppContext): void {
     await ctx.refreshState();
 
     const ics = generateIcsSchedule(nextProfile, PROGRAM_WEEKS);
-    const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'saitama-project-2027.ics';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
+    downloadTextFile('saitama-project-2027.ics', ics, 'text/calendar;charset=utf-8');
 
     const statusEl = container.querySelector('#ics-status');
     if (statusEl) {

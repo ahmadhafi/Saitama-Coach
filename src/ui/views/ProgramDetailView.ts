@@ -23,6 +23,7 @@ import {
 import { CameraCoachPanel } from '../components/CameraCoachPanel';
 import { renderMuscleAnatomySvg } from '../components/MuscleAnatomySvg';
 import type { AppContext } from '../context';
+import { escapeHtml, registerBackHandler, setBodyScrollLocked } from '../utils/html';
 
 interface ProgramCustomization {
   steps: StructuredStep[];
@@ -97,6 +98,12 @@ export class ProgramDetailController {
   private steps: StructuredStep[] = [];
   private restTimerSec = 15;
   private forceMode: 'auto' | 'reps' | 'time' = 'auto';
+  private cleanupBack: (() => void) | null = null;
+  private cleanupEsc: (() => void) | null = null;
+
+  isWorkoutActive(): boolean {
+    return this.viewMode === 'playing' || this.viewMode === 'rest';
+  }
 
   dispose(): void {
     this.cameraPanel?.dispose();
@@ -109,6 +116,11 @@ export class ProgramDetailController {
       window.clearInterval(this.timerInterval);
       this.timerInterval = null;
     }
+    this.cleanupBack?.();
+    this.cleanupBack = null;
+    this.cleanupEsc?.();
+    this.cleanupEsc = null;
+    setBodyScrollLocked(false);
   }
 
   resetForProgram(): void {
@@ -195,19 +207,60 @@ export class ProgramDetailController {
     this.ensureProgramLoaded(program);
     const dayNum = ctx.profile.challengeProgress?.[program.id] ?? 1;
 
+    const handleOverlayOrWorkoutBack = (): boolean => {
+      if (this.settingsOpen || this.replaceIdx !== null || this.inspectIdx !== null) {
+        this.settingsOpen = false;
+        this.replaceIdx = null;
+        this.inspectIdx = null;
+        this.renderModals(container, program, ctx);
+        return true;
+      }
+      if (this.viewMode === 'edit') {
+        this.viewMode = 'list';
+        this.render(container, program, ctx);
+        return true;
+      }
+      if (this.viewMode === 'playing' || this.viewMode === 'rest') {
+        const msg =
+          getLang() === 'id'
+            ? 'Keluar dari sesi latihan sekarang? Progres sesi ini belum tersimpan.'
+            : 'Exit this workout now? Current session progress will not be saved.';
+        if (window.confirm(msg)) {
+          this.viewMode = 'list';
+          this.render(container, program, ctx);
+        }
+        return true;
+      }
+      return false;
+    };
+
+    this.cleanupBack = registerBackHandler(handleOverlayOrWorkoutBack);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && (this.settingsOpen || this.replaceIdx !== null || this.inspectIdx !== null)) {
+        e.preventDefault();
+        handleOverlayOrWorkoutBack();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    this.cleanupEsc = () => window.removeEventListener('keydown', onKeyDown);
+
     if (this.viewMode === 'summary') {
+      window.scrollTo({ top: 0 });
       this.renderSummary(container, program, dayNum, ctx);
       return;
     }
     if (this.viewMode === 'rest') {
+      window.scrollTo({ top: 0 });
       this.renderRest(container, program, ctx);
       return;
     }
     if (this.viewMode === 'playing') {
+      window.scrollTo({ top: 0 });
       this.renderPlayer(container, program, dayNum, ctx);
       return;
     }
     if (this.viewMode === 'edit') {
+      window.scrollTo({ top: 0 });
       this.renderEditMode(container, program, ctx);
       return;
     }
@@ -228,12 +281,12 @@ export class ProgramDetailController {
             return `
               <div class="hw-ex-row">
                 <div class="hw-ex-drag" aria-hidden="true">${SVG_DRAG}</div>
-                <button class="hw-ex-thumb-btn" data-inspect-idx="${i}" aria-label="View ${ex.name}">
+                <button class="hw-ex-thumb-btn" data-inspect-idx="${i}" aria-label="View ${escapeHtml(ex.name)}">
                   ${renderExerciseThumbHtml(ex.name, camId)}
                 </button>
                 <button class="hw-ex-main" data-inspect-idx="${i}">
-                  <span class="hw-ex-name">${ex.name}</span>
-                  <span class="hw-ex-sub tabular">${valLabel}</span>
+                  <span class="hw-ex-name">${escapeHtml(ex.name)}</span>
+                  <span class="hw-ex-sub tabular">${escapeHtml(valLabel)}</span>
                 </button>
                 <button class="hw-ex-replace" data-replace-idx="${i}" aria-label="${t('replace')}" title="${t('replace')}">${SVG_REPLACE}</button>
               </div>
@@ -247,7 +300,7 @@ export class ProgramDetailController {
     container.innerHTML = `
       <div class="hw-detail-wrap">
         <div class="hw-detail-hero">
-          <img src="${program.image}" alt="${program.title}" />
+          <img src="${escapeHtml(program.image)}" alt="${escapeHtml(program.title)}" />
           <div class="hw-detail-hero-scrim"></div>
           <div class="hw-detail-hero-top">
             <button id="btn-prog-back" class="hw-icon-btn" aria-label="Back">${SVG_BACK}</button>
@@ -257,7 +310,7 @@ export class ProgramDetailController {
 
         <div class="hw-detail-sheet">
           <div class="hw-detail-title-row">
-            <h1 class="hw-detail-title">${program.isChallenge ? `${lang === 'id' ? 'HARI' : 'DAY'} ${dayNum}` : program.title}</h1>
+            <h1 class="hw-detail-title">${program.isChallenge ? `${lang === 'id' ? 'HARI' : 'DAY'} ${dayNum}` : escapeHtml(program.title)}</h1>
             <button id="btn-open-settings" class="hw-icon-btn-plain" aria-label="${t('workout_settings')}" title="${t('workout_settings')}">${SVG_SETTINGS}</button>
           </div>
 
@@ -265,8 +318,6 @@ export class ProgramDetailController {
             <span class="hw-meta-item">${SVG_CLOCK} ${totalMins} ${t('mins')}</span>
             <span class="hw-meta-item">${SVG_LIST} ${this.steps.length} ${t('exercises')}</span>
           </div>
-
-          <button id="btn-prog-start-top" class="hw-pill-cta">${t('start')}</button>
 
           <div class="hw-ex-header">
             <h2>${t('exercises')}</h2>
@@ -306,7 +357,6 @@ export class ProgramDetailController {
       this.completedCount = 0;
       this.render(container, program, ctx);
     };
-    container.querySelector('#btn-prog-start-top')?.addEventListener('click', startWorkout);
     container.querySelector('#btn-prog-start-bottom')?.addEventListener('click', startWorkout);
 
     for (const el of container.querySelectorAll<HTMLButtonElement>('[data-inspect-idx]')) {
@@ -444,17 +494,21 @@ export class ProgramDetailController {
     }
 
     if (this.settingsOpen) {
+      setBodyScrollLocked(true);
       this.renderSettingsSheet(host, container, program, ctx);
       return;
     }
     if (this.replaceIdx !== null) {
+      setBodyScrollLocked(true);
       this.renderReplaceSheet(host, container, program, ctx);
       return;
     }
     if (this.inspectIdx !== null) {
+      setBodyScrollLocked(true);
       this.renderHowToModal(host, container, program, ctx);
       return;
     }
+    setBodyScrollLocked(false);
     host.innerHTML = '';
   }
 
@@ -524,7 +578,7 @@ export class ProgramDetailController {
     host.querySelector('#btn-set-voice')?.addEventListener('click', () => {
       const next = !ctx.voiceCoach.isEnabled();
       ctx.voiceCoach.setEnabled(next);
-      if (next) ctx.voiceCoach.unlock();
+      if (next) ctx.voiceCoach.speakImmediate('Voice guide on.');
       this.renderSettingsSheet(host, container, program, ctx);
     });
     for (const btn of host.querySelectorAll<HTMLButtonElement>('[data-fmode]')) {
@@ -853,8 +907,8 @@ export class ProgramDetailController {
     const header = `
       <div class="panel row-between">
         <div>
-          <div class="kicker">${program.title} &nbsp;|&nbsp; ${this.playIdx + 1}/${this.steps.length}</div>
-          <h2 style="margin:0">${step.name}</h2>
+          <div class="kicker">${escapeHtml(program.title)} &nbsp;|&nbsp; ${this.playIdx + 1}/${this.steps.length}</div>
+          <h2 style="margin:0">${escapeHtml(step.name)}</h2>
         </div>
         <button id="btn-quit-player" class="btn btn-sm btn-pill">${t('exit')}</button>
       </div>
@@ -863,6 +917,11 @@ export class ProgramDetailController {
     const camId = resolveCameraExerciseId(step);
     container.innerHTML = `<div class="stack">${header}<div id="player-cam-host"></div></div>`;
     container.querySelector('#btn-quit-player')?.addEventListener('click', () => {
+      const msg =
+        lang === 'id'
+          ? 'Keluar dari sesi latihan sekarang? Progres sesi ini belum tersimpan.'
+          : 'Exit this workout now? Current session progress will not be saved.';
+      if (!window.confirm(msg)) return;
       this.viewMode = 'list';
       this.render(container, program, ctx);
     });
@@ -884,6 +943,11 @@ export class ProgramDetailController {
         this.advanceOrRest(container, program, ctx);
       },
       onCancel: () => {
+        const msg =
+          lang === 'id'
+            ? 'Keluar dari sesi latihan sekarang?'
+            : 'Exit this workout now?';
+        if (!window.confirm(msg)) return;
         this.viewMode = 'list';
         this.render(container, program, ctx);
       },
@@ -955,10 +1019,15 @@ export class ProgramDetailController {
   ): void {
     const durationMin = Math.max(1, Math.round((Date.now() - this.startedAtMs) / 60000));
     const lang = getLang();
+    const challengeFooter = program.isChallenge
+      ? dayNum >= program.daysTotal
+        ? `<p class="small muted">${lang === 'id' ? 'Luar biasa! Seluruh tantangan 28 hari telah tuntas.' : 'Awesome! Full 28-day challenge completed.'}</p>`
+        : `<p class="small muted">${lang === 'id' ? 'Berikutnya: Hari' : 'Next: Day'} ${dayNum}.</p>`
+      : '';
     container.innerHTML = `
       <div class="panel stack-sm">
         <div class="kicker">${t('workout_saved')}</div>
-        <h1>${program.title} — ${t('workout_complete')}</h1>
+        <h1>${escapeHtml(program.title)} — ${t('workout_complete')}</h1>
         <div class="home-metrics">
           <div class="metric-item">
             <span class="metric-label">${lang === 'id' ? 'Selesai' : 'Completed'}</span>
@@ -969,11 +1038,11 @@ export class ProgramDetailController {
             <span class="metric-value tabular">${durationMin} ${t('mins')}</span>
           </div>
           <div class="metric-item">
-            <span class="metric-label">AI Benar / Salah</span>
+            <span class="metric-label">${lang === 'id' ? 'AI Benar / Salah' : 'AI Clean / Faults'}</span>
             <span class="metric-value tabular">${this.totalCameraValid} / ${this.totalCameraRejected}</span>
           </div>
         </div>
-        ${program.isChallenge ? `<p class="small muted">${lang === 'id' ? 'Berikutnya: Hari' : 'Next: Day'} ${dayNum}.</p>` : ''}
+        ${challengeFooter}
         <div class="row">
           <button id="btn-sum-report" class="hw-pill-cta" style="flex:1;height:46px">${t('view_report')}</button>
           <button id="btn-sum-home" class="btn btn-pill">${t('done')}</button>

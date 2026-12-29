@@ -1,4 +1,4 @@
-import { resolveAppBaseUrl } from '../cv/poseEngine';
+import { resolveAppBaseUrl } from '../utils/baseUrl';
 import type {
   DayLog,
   RunLog,
@@ -118,8 +118,38 @@ export function mergeClientState(
   for (const h of local.workoutHistory ?? []) historyMap.set(h.id, h);
   for (const h of remote.workoutHistory ?? []) historyMap.set(h.id, h);
 
+  const localTs = local.profile?.updatedAtISO || '';
+  const remoteTs = remote.profile?.updatedAtISO || '';
+  const baseProfile =
+    remote.profile && (!local.profile || remoteTs >= localTs)
+      ? remote.profile
+      : local.profile ?? remote.profile;
+
+  let mergedProfile = baseProfile;
+  if (local.profile && remote.profile && mergedProfile) {
+    const challengeProgress: Record<string, number> = {
+      ...(local.profile.challengeProgress ?? {}),
+    };
+    for (const [cid, day] of Object.entries(remote.profile.challengeProgress ?? {})) {
+      challengeProgress[cid] = Math.max(challengeProgress[cid] ?? 1, day);
+    }
+    const customMap = new Map<string, NonNullable<UserProfile['customPrograms']>[number]>();
+    for (const cp of local.profile.customPrograms ?? []) customMap.set(cp.id, cp);
+    for (const cp of remote.profile.customPrograms ?? []) {
+      const prev = customMap.get(cp.id);
+      if (!prev || (cp.updatedAtISO || cp.createdAtISO || '') >= (prev.updatedAtISO || prev.createdAtISO || '')) {
+        customMap.set(cp.id, cp);
+      }
+    }
+    mergedProfile = {
+      ...mergedProfile,
+      challengeProgress,
+      customPrograms: Array.from(customMap.values()),
+    };
+  }
+
   return {
-    profile: remote.profile ?? local.profile,
+    profile: mergedProfile,
     dayLogs,
     runs: Array.from(runMap.values()).sort((a, b) => b.dateISO.localeCompare(a.dateISO)),
     weightLogs: Array.from(weightMap.values()).sort((a, b) => a.dateISO.localeCompare(b.dateISO)),
@@ -129,6 +159,8 @@ export function mergeClientState(
     ...(remote.updatedAtISO ? { updatedAtISO: remote.updatedAtISO } : {}),
   };
 }
+
+const API_MODE_STORAGE_KEY = 'saitama_api_mode_v1';
 
 export class SyncClient {
   private status: SyncServerStatus = {
@@ -141,11 +173,30 @@ export class SyncClient {
     lastError: null,
   };
   private deletedRunIds: string[] = [];
-  private apiMode: 'node' | 'php' = 'node';
+  private apiMode: 'node' | 'php' = this.readSavedApiMode();
 
   constructor() {
     this.status.user = this.getStoredUser();
     this.status.signedIn = Boolean(this.getToken() && this.status.user);
+  }
+
+  private readSavedApiMode(): 'node' | 'php' {
+    try {
+      const saved = localStorage.getItem(API_MODE_STORAGE_KEY);
+      if (saved === 'php' || saved === 'node') return saved;
+    } catch {
+      // Ignore
+    }
+    return 'php';
+  }
+
+  private saveApiMode(mode: 'node' | 'php'): void {
+    this.apiMode = mode;
+    try {
+      localStorage.setItem(API_MODE_STORAGE_KEY, mode);
+    } catch {
+      // Ignore
+    }
   }
 
   private apiUrl(pathSuffix: string, mode: 'node' | 'php' = this.apiMode): string {
@@ -252,12 +303,15 @@ export class SyncClient {
   }
 
   async checkHealth(): Promise<SyncServerStatus> {
-    let health = await this.probeHealth('node');
+    const primary: 'node' | 'php' = this.apiMode;
+    const secondary: 'node' | 'php' = primary === 'php' ? 'node' : 'php';
+
+    let health = await this.probeHealth(primary);
     if (health) {
-      this.apiMode = 'node';
+      this.saveApiMode(primary);
     } else {
-      health = await this.probeHealth('php');
-      if (health) this.apiMode = 'php';
+      health = await this.probeHealth(secondary);
+      if (health) this.saveApiMode(secondary);
     }
 
     if (!health) {
@@ -518,7 +572,10 @@ export class SyncClient {
         headers: this.authHeaders(),
         body: JSON.stringify(body),
       });
-      const data = (await res.json()) as { error?: string };
+      const data = (await res.json()) as { error?: string; token?: string };
+      if (res.ok && data.token && this.status.user) {
+        this.setSession(data.token, this.status.user);
+      }
       return res.ok ? { ok: true } : { ok: false, error: data.error ?? 'Request failed.' };
     } catch {
       return { ok: false, error: 'Server unreachable.' };
