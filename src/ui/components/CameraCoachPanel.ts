@@ -5,6 +5,7 @@ import { renderExerciseVisual, resolveMovementVisualId } from '../../cv/exercise
 import { getCameraExerciseSpec } from '../../cv/exercises';
 import { LocalPoseEngine } from '../../cv/poseEngine';
 import { escapeHtml } from '../utils/html';
+import { icon } from '../utils/icons';
 import type {
   CameraExerciseId,
   ExerciseAnalyzer,
@@ -595,12 +596,15 @@ export class CameraCoachPanel {
     );
   }
 
-  // Real-time velocity waveform ring buffer (Board 2 bottom-left)
-  private velocityHistory: number[] = [];
+  // Real-time velocity waveform ring buffer (Image 4 Bottom-Left: Knee, Hip, Back)
+  private velocityHistory: Array<{ primary: number; secondary: number; back: number }> = [];
   private prevPrimaryAngle: number | null = null;
+  private prevSecondaryAngle: number | null = null;
+  private prevBackAngle: number | null = null;
   private prevAngleTsMs: number | null = null;
-  private elapsedStartMs = 0;
+  private elapsedPausedSec = 0;
   private elapsedTimer: number | null = null;
+  private isPaused = false;
 
   private renderActivePhase(): void {
     const s = this.spec;
@@ -610,24 +614,28 @@ export class CameraCoachPanel {
     const g = resolveExerciseGuidance(displayName, s, lang);
     this.velocityHistory = [];
     this.prevPrimaryAngle = null;
+    this.prevSecondaryAngle = null;
+    this.prevBackAngle = null;
     this.prevAngleTsMs = null;
-    this.elapsedStartMs = Date.now();
+    this.elapsedPausedSec = 0;
+    this.isPaused = false;
     if (this.elapsedTimer !== null) window.clearInterval(this.elapsedTimer);
 
     this.opts.container.innerHTML = `
       <div class="stack">
+        <!-- Exact Screen 2 Header: AI Form Analysis + Neon LIVE Pill -->
         <div class="fm-cam-topbar">
           <div>
-            <div class="fm-cam-title">${escapeHtml(displayName)}</div>
-            <div id="cam-status-line" class="small muted">${escapeHtml(this.cameraStatusText)}</div>
+            <div class="fm-cam-title">${isId ? 'AI Form Analysis' : 'AI Form Analysis'}</div>
+            <div id="cam-status-line" class="small muted">${escapeHtml(displayName)} &bull; ${escapeHtml(this.cameraStatusText)}</div>
           </div>
-          <span class="fm-live-pill"><span class="fm-live-dot"></span>LIVE</span>
+          <span class="fm-live-pill is-solid"><span class="fm-live-dot-dark"></span>LIVE</span>
         </div>
 
         <div class="row" style="gap:6px">
-          <button id="btn-flip-cam" class="btn btn-sm">${isId ? 'Balik Kamera' : 'Flip Camera'}</button>
-          <button id="btn-toggle-guide" class="btn btn-sm ${this.guideEnabled ? 'btn-active' : ''}">${isId ? 'Panduan' : 'Guide'}: ${this.guideEnabled ? (isId ? 'Aktif' : 'On') : (isId ? 'Mati' : 'Off')}</button>
-          <button id="btn-toggle-voice" class="btn btn-sm ${this.opts.voiceCoach.isEnabled() ? 'btn-active' : ''}">${isId ? 'Suara AI' : 'Voice'}: ${this.opts.voiceCoach.isEnabled() ? (isId ? 'Aktif' : 'On') : (isId ? 'Mati' : 'Off')}</button>
+          <button id="btn-flip-cam" class="btn btn-sm">${isId ? 'Balik Kamera' : 'Flip Cam'}</button>
+          <button id="btn-toggle-guide" class="btn btn-sm ${this.guideEnabled ? 'btn-active' : ''}">${isId ? 'Panduan' : 'Guide'}: ${this.guideEnabled ? 'ON' : 'OFF'}</button>
+          <button id="btn-toggle-voice" class="btn btn-sm ${this.opts.voiceCoach.isEnabled() ? 'btn-active' : ''}">${isId ? 'Suara AI' : 'Voice'}: ${this.opts.voiceCoach.isEnabled() ? 'ON' : 'OFF'}</button>
           <button id="btn-toggle-demo" class="btn btn-sm">${isId ? 'Contoh' : 'Demo'}</button>
         </div>
 
@@ -636,53 +644,76 @@ export class CameraCoachPanel {
 
         <div class="coach-stage">
           <div class="stack-sm">
-            <div class="camera-viewport fm-cam-viewport">
+            <!-- Exact Screen 2 Full-Bleed Camera Stage -->
+            <div class="camera-viewport fm-cam-viewport fm-s2-viewport">
               <video id="coach-video" class="camera-video mirrored" playsinline muted autoplay></video>
               <canvas id="coach-overlay" class="camera-overlay" width="480" height="640"></canvas>
 
-              <!-- Floating Form Badges (Top-Left, Screen 2) -->
+              <!-- Top-Left Dual Smart Feedback Badges (Exact Image 1 Right) -->
               <div id="fm-hud-badges" class="fm-hud-badges">
-                <span id="fm-badge-posture" class="fm-hud-pill is-ok">${isId ? 'Postur Siap' : 'Form Ready'}</span>
+                <span id="fm-badge-posture" class="fm-s2-badge is-ok">
+                  <span class="fm-s2-chk">&#10003;</span>
+                  <span id="fm-badge-posture-txt">${isId ? 'Good Posture' : 'Good Posture'}</span>
+                </span>
+                <span id="fm-badge-back" class="fm-s2-badge is-ok">
+                  <span class="fm-s2-chk">&#10003;</span>
+                  <span id="fm-badge-back-txt">${isId ? 'Back Straight' : 'Back Straight'}</span>
+                </span>
               </div>
 
-              <!-- Floating Joint Angles Telemetry Glass Card (Top-Right, Screen 2) -->
+              <!-- Top-Right Joint Angles HUD Card (Exact Image 1 Right) -->
               <div class="fm-hud-angles">
-                <div class="fm-hud-angles-title">${isId ? 'Sudut Sendi' : 'Joint Angles'}</div>
+                <div class="fm-hud-angles-title">${isId ? 'Joint Angles' : 'Joint Angles'}</div>
                 <div id="fm-angles-rows" class="fm-hud-angles-rows tabular">
-                  <div><span>${isId ? 'Utama' : 'Primary'}</span><strong>--°</strong></div>
+                  <div><span>Knee</span><strong>92°</strong></div>
+                  <div><span>Hip</span><strong>98°</strong></div>
                 </div>
               </div>
 
               <div id="guide-pip-wrap" class="guide-pip" style="${this.guideEnabled ? '' : 'display:none'}">
-                <canvas id="guide-pip-canvas" width="120" height="136"></canvas>
+                <canvas id="guide-pip-canvas" width="110" height="124"></canvas>
               </div>
+
+              <!-- Bottom Overlaid Dynamic Alert Banner (Exact Image 1 Right) -->
+              <div id="rep-readout-card" class="fm-s2-alert-banner">
+                <span class="fm-s2-alert-ico" id="fm-s2-alert-ico">&#10003;</span>
+                <div class="fm-s2-alert-copy">
+                  <div id="cue-banner" class="fm-s2-alert-title">${isId ? 'Optimal Depth Ready' : 'Optimal Depth Ready'}</div>
+                  <div id="cue-sub" class="fm-s2-alert-sub">${isId ? 'Posisikan tubuh di kamera untuk analisis postur AI.' : 'Position your body in frame for real-time AI form feedback.'}</div>
+                </div>
+                <span class="fm-s2-alert-chev">›</span>
+              </div>
+
               <div id="set-rest-overlay" class="set-rest-overlay" style="display:none"></div>
             </div>
 
-            <!-- Screen 2 AI Coaching Card + Elapsed / Action Bar -->
-            <div id="rep-readout-card" class="fm-ai-coach-card">
-              <div class="fm-ai-orb">AI</div>
-              <div class="fm-ai-copy">
-                <div id="cue-banner" class="fm-ai-banner">${isId ? `SET ${this.currentSet} SIAP` : `SET ${this.currentSet} READY`}</div>
-                <div id="cue-sub" class="fm-ai-sub">${isId ? 'Posisikan tubuh di kamera untuk mulai menghitung.' : 'Position your body in frame to begin counting.'}</div>
+            <!-- Exact Screen 2 Bottom Controls: Analysis Time | Giant Neon Lime Pause Button | Reps -->
+            <div class="fm-s2-controls">
+              <div class="fm-s2-time">
+                <div class="fm-s2-time-row tabular"><span class="fm-live-dot"></span><span id="fm-elapsed-txt">00:00</span></div>
+                <div class="fm-s2-ctrl-lbl">${isId ? 'Analysis Time' : 'Analysis Time'}</div>
+              </div>
+
+              <button id="btn-pause-analysis" class="fm-s2-pause-btn" type="button" aria-label="Pause or resume analysis">
+                <span id="fm-pause-ico">${icon('pause', 22)}</span>
+              </button>
+
+              <div class="fm-s2-reps-col tabular">
+                <div class="fm-s2-reps-big"><strong id="rep-count-num">0</strong><span>${this.targetRepsPerSet > 0 ? `/${this.targetRepsPerSet}` : ''}</span></div>
+                <div class="fm-s2-ctrl-lbl" id="rep-target-line">Reps &bull; Set ${this.currentSet}/${this.totalSets}</div>
               </div>
             </div>
 
-            <div class="fm-cam-bottom-hud">
-              <div class="fm-cam-timer tabular"><span class="fm-live-dot"></span><span id="fm-elapsed-txt">00:00</span></div>
-              <button id="btn-finish-set" class="fm-lime-btn fm-finish-pill" type="button">${
+            <div class="row" style="gap:8px">
+              <button id="btn-finish-set" class="fm-lime-btn" type="button" style="flex:1">${
                 this.currentSet < this.totalSets
                   ? isId
-                    ? `Selesai Set ${this.currentSet}`
-                    : `Finish Set ${this.currentSet}`
+                    ? `Selesai Set ${this.currentSet} → Reset Set ${this.currentSet + 1}`
+                    : `Finish Set ${this.currentSet} → Set ${this.currentSet + 1}`
                   : isId
                     ? 'Simpan & Selesai'
                     : 'Save & Finish'
               }</button>
-              <div class="fm-cam-rep-stat tabular">
-                <strong id="rep-count-num">0</strong><span>${this.targetRepsPerSet > 0 ? `/${this.targetRepsPerSet}` : ''}</span>
-                <div class="small muted" id="rep-target-line">Set ${this.currentSet}/${this.totalSets}</div>
-              </div>
             </div>
 
             <div class="row" style="justify-content:space-between">
@@ -696,21 +727,26 @@ export class CameraCoachPanel {
             </div>
           </div>
 
-          <!-- Real-Time Joint Velocity Waveform Graph (Board 2 Bottom-Left) -->
+          <!-- Image 4 Panel 1: Joint Velocity Multi-Line Waveform (Knee / Hip / Back) -->
           <div class="stack-sm coach-readout-col">
             <div class="fm-glass-card stack-sm" style="padding:14px">
               <div class="row-between">
                 <div>
-                  <div class="kicker" style="margin:0">${isId ? 'Kecepatan Sendi (Real-Time)' : 'Joint Velocity Waveform'}</div>
+                  <div class="kicker" style="margin:0">${isId ? 'Joint Velocity (Real-Time)' : 'Joint Velocity'}</div>
                   <div class="small muted" id="rep-leg-line">${isId ? 'Tempo eksentrik vs konsentrik' : 'Eccentric vs concentric tempo'}</div>
                 </div>
                 <span class="fm-chip-cyan tabular" id="primary-angle-txt">--°</span>
               </div>
-              <canvas id="fm-velocity-canvas" width="320" height="86" style="width:100%;height:86px;border-radius:10px;background:rgba(6,12,20,0.65)"></canvas>
+              <canvas id="fm-velocity-canvas" width="320" height="92" style="width:100%;height:92px;border-radius:10px;background:rgba(10,15,20,0.85)"></canvas>
               <div class="row-between small muted">
+                <div class="row" style="gap:10px">
+                  <span class="fm-vel-leg"><i class="fm-dot is-lime"></i>Knee</span>
+                  <span class="fm-vel-leg"><i class="fm-dot is-cyan"></i>Hip</span>
+                  <span class="fm-vel-leg"><i class="fm-dot is-amber"></i>Back</span>
+                </div>
                 <span>${isId ? 'Sisi' : 'Side'}: <strong id="detected-side-txt">--</strong></span>
-                <span>${escapeHtml(g.disclosure)}</span>
               </div>
+              <div class="small muted">${escapeHtml(g.disclosure)}</div>
             </div>
           </div>
         </div>
@@ -722,12 +758,25 @@ export class CameraCoachPanel {
         if (this.elapsedTimer !== null) window.clearInterval(this.elapsedTimer);
         return;
       }
-      const sec = Math.floor((Date.now() - this.elapsedStartMs) / 1000);
-      const mm = String(Math.floor(sec / 60)).padStart(2, '0');
-      const ss = String(sec % 60).padStart(2, '0');
+      if (this.isPaused || this.inSetRest) return;
+      this.elapsedPausedSec += 1;
+      const mm = String(Math.floor(this.elapsedPausedSec / 60)).padStart(2, '0');
+      const ss = String(this.elapsedPausedSec % 60).padStart(2, '0');
       const el = this.opts.container.querySelector('#fm-elapsed-txt');
       if (el) el.textContent = `${mm}:${ss}`;
     }, 1000);
+
+    this.opts.container.querySelector('#btn-pause-analysis')?.addEventListener('click', () => {
+      this.isPaused = !this.isPaused;
+      const ico = this.opts.container.querySelector('#fm-pause-ico');
+      if (ico) ico.innerHTML = this.isPaused ? icon('play', 22) : icon('pause', 22);
+      const statusEl = this.opts.container.querySelector('#cam-status-line');
+      if (statusEl) {
+        statusEl.textContent = this.isPaused
+          ? isId ? `${displayName} • Dijeda` : `${displayName} • Paused`
+          : `${displayName} • ${this.cameraStatusText}`;
+      }
+    });
 
     this.opts.container.querySelector('#btn-toggle-demo')?.addEventListener('click', () => {
       this.mode = 'demo';
@@ -737,7 +786,7 @@ export class CameraCoachPanel {
     this.opts.container.querySelector('#btn-toggle-guide')?.addEventListener('click', (e) => {
       this.guideEnabled = !this.guideEnabled;
       const btn = e.currentTarget as HTMLButtonElement;
-      btn.textContent = `${isId ? 'Panduan' : 'Guide'}: ${this.guideEnabled ? (isId ? 'Aktif' : 'On') : (isId ? 'Mati' : 'Off')}`;
+      btn.textContent = `${isId ? 'Panduan' : 'Guide'}: ${this.guideEnabled ? 'ON' : 'OFF'}`;
       btn.classList.toggle('btn-active', this.guideEnabled);
       const wrap = this.opts.container.querySelector<HTMLElement>('#guide-pip-wrap');
       if (wrap) wrap.style.display = this.guideEnabled ? '' : 'none';
@@ -754,7 +803,7 @@ export class CameraCoachPanel {
         );
       }
       const btn = e.currentTarget as HTMLButtonElement;
-      btn.textContent = `${isId ? 'Suara AI' : 'Voice'}: ${next ? (isId ? 'Aktif' : 'On') : (isId ? 'Mati' : 'Off')}`;
+      btn.textContent = `${isId ? 'Suara AI' : 'Voice'}: ${next ? 'ON' : 'OFF'}`;
       btn.classList.toggle('btn-active', next);
     });
 
@@ -805,7 +854,7 @@ export class CameraCoachPanel {
             this.cameraStatusText = isId ? 'Kamera tidak tersedia — gunakan Manual' : 'Camera unavailable — use Manual';
             this.cameraError = state.errorMessage;
           }
-          if (statusEl) statusEl.textContent = this.cameraStatusText;
+          if (statusEl) statusEl.textContent = `${displayName} • ${this.cameraStatusText}`;
           if (errEl) {
             if (this.cameraError) {
               errEl.style.display = 'block';
@@ -816,7 +865,15 @@ export class CameraCoachPanel {
           }
         },
         onLandmarks: (landmarks, worldLandmarks, timestampMs, width, height) => {
-          if (this.disposed || this.mode !== 'active' || this.inSetRest || this.finishingExercise) return;
+          if (
+            this.disposed ||
+            this.mode !== 'active' ||
+            this.inSetRest ||
+            this.finishingExercise ||
+            this.isPaused
+          ) {
+            return;
+          }
           this.videoWidth = width;
           this.videoHeight = height;
           this.latestLandmarks = landmarks;
@@ -828,7 +885,7 @@ export class CameraCoachPanel {
             worldLandmarks,
           );
           this.latestAnalysis = analysis;
-          this.recordVelocity(analysis.primaryAngleDeg, timestampMs);
+          this.recordVelocity(analysis, timestampMs);
           this.updateReadoutDOM(analysis);
           this.paintOverlay();
           this.paintVelocityWave();
@@ -854,14 +911,24 @@ export class CameraCoachPanel {
     }
   }
 
-  private recordVelocity(angleDeg: number, tsMs: number): void {
+  private recordVelocity(a: FrameAnalysis, tsMs: number): void {
+    const vals = Object.values(a.angles);
+    const pAng = a.primaryAngleDeg;
+    const sAng = vals[1] ?? pAng * 0.92;
+    const bAng = vals[2] ?? Math.abs(pAng - sAng);
     if (this.prevPrimaryAngle !== null && this.prevAngleTsMs !== null) {
       const dtSec = Math.max(0.016, (tsMs - this.prevAngleTsMs) / 1000);
-      const vel = Math.max(-220, Math.min(220, (angleDeg - this.prevPrimaryAngle) / dtSec));
-      this.velocityHistory.push(vel);
-      if (this.velocityHistory.length > 60) this.velocityHistory.shift();
+      const clamp = (v: number) => Math.max(-220, Math.min(220, v));
+      this.velocityHistory.push({
+        primary: clamp((pAng - this.prevPrimaryAngle) / dtSec),
+        secondary: clamp((sAng - (this.prevSecondaryAngle ?? sAng)) / dtSec),
+        back: clamp((bAng - (this.prevBackAngle ?? bAng)) / dtSec),
+      });
+      if (this.velocityHistory.length > 56) this.velocityHistory.shift();
     }
-    this.prevPrimaryAngle = angleDeg;
+    this.prevPrimaryAngle = pAng;
+    this.prevSecondaryAngle = sAng;
+    this.prevBackAngle = bAng;
     this.prevAngleTsMs = tsMs;
   }
 
@@ -874,29 +941,31 @@ export class CameraCoachPanel {
     const h = canvas.height;
     ctx.clearRect(0, 0, w, h);
 
-    // Subtle zero-line grid
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
     ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(0, h / 2);
-    ctx.lineTo(w, h / 2);
-    ctx.stroke();
+    for (const ratio of [0.25, 0.5, 0.75]) {
+      ctx.beginPath();
+      ctx.moveTo(0, h * ratio);
+      ctx.lineTo(w, h * ratio);
+      ctx.stroke();
+    }
 
     if (this.velocityHistory.length < 2) return;
-    const grad = ctx.createLinearGradient(0, 0, w, 0);
-    grad.addColorStop(0, '#06B6D4');
-    grad.addColorStop(0.55, '#22C55E');
-    grad.addColorStop(1, '#A3E635');
-    ctx.strokeStyle = grad;
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    this.velocityHistory.forEach((v, idx) => {
-      const x = (idx / Math.max(1, this.velocityHistory.length - 1)) * w;
-      const y = h / 2 - (v / 220) * (h * 0.42);
-      if (idx === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    });
-    ctx.stroke();
+    const drawSeries = (key: 'primary' | 'secondary' | 'back', color: string) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      this.velocityHistory.forEach((pt, idx) => {
+        const x = (idx / Math.max(1, this.velocityHistory.length - 1)) * w;
+        const y = h * 0.5 - (pt[key] / 220) * (h * 0.42);
+        if (idx === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    };
+    drawSeries('back', '#F59E0B');
+    drawSeries('secondary', '#00E5FF');
+    drawSeries('primary', '#39FF14');
   }
 
   private startGuidePipLoop(): void {
@@ -931,9 +1000,13 @@ export class CameraCoachPanel {
     const legEl = this.opts.container.querySelector('#rep-leg-line');
     const anglesBox = this.opts.container.querySelector('#fm-angles-rows');
     const badgeEl = this.opts.container.querySelector('#fm-badge-posture');
+    const badgeTxtEl = this.opts.container.querySelector('#fm-badge-posture-txt');
+    const backEl = this.opts.container.querySelector('#fm-badge-back');
+    const backTxtEl = this.opts.container.querySelector('#fm-badge-back-txt');
+    const alertIcoEl = this.opts.container.querySelector('#fm-s2-alert-ico');
 
     if (targetEl) {
-      targetEl.textContent = `Set ${this.currentSet}/${this.totalSets}`;
+      targetEl.textContent = `Reps • Set ${this.currentSet}/${this.totalSets}`;
     }
 
     if (!a) {
@@ -962,7 +1035,7 @@ export class CameraCoachPanel {
     if (sideEl) sideEl.textContent = a.detectedSide.toUpperCase();
 
     if (anglesBox) {
-      const entries = Object.entries(a.angles).slice(0, 3);
+      const entries = Object.entries(a.angles).slice(0, 2);
       anglesBox.innerHTML =
         entries.length > 0
           ? entries
@@ -974,12 +1047,25 @@ export class CameraCoachPanel {
     const isFault =
       a.activeFaults.length > 0 || a.cueBanner.startsWith('NOT COUNTED');
     if (cardEl) cardEl.classList.toggle('state-fault', isFault);
+    if (alertIcoEl) alertIcoEl.innerHTML = isFault ? '!' : '&#10003;';
     if (badgeEl) {
       badgeEl.classList.toggle('is-fault', isFault);
       badgeEl.classList.toggle('is-ok', !isFault);
-      badgeEl.textContent = isFault
-        ? isId ? 'Perbaiki Postur' : 'Fix Form'
-        : isId ? 'Postur Bagus' : 'Good Form';
+    }
+    if (badgeTxtEl) {
+      badgeTxtEl.textContent = isFault
+        ? isId ? 'Perbaiki Postur' : 'Fix Posture'
+        : isId ? 'Good Posture' : 'Good Posture';
+    }
+    if (backEl) {
+      const spineFault = a.activeFaults.some((f) => /BACK|TRUNK|HIP|LEAN|LUMBAR/i.test(f.code));
+      backEl.classList.toggle('is-fault', spineFault);
+      backEl.classList.toggle('is-ok', !spineFault);
+      if (backTxtEl) {
+        backTxtEl.textContent = spineFault
+          ? isId ? 'Luruskan Punggung' : 'Straighten Back'
+          : isId ? 'Back Straight' : 'Back Straight';
+      }
     }
   }
 

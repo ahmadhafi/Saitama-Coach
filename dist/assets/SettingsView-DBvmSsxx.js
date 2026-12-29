@@ -1,4 +1,4 @@
-import{I as e,L as t,M as n,R as r,_,v}from"./index-aIMqDDXZ.js";function o(s,c,l,u){let d=c.profile,f=c.syncClient.getStatus(),p=e()===`id`,m=[`goblet_squat`,`floor_press`,`one_arm_row`,`rdl`,`reverse_lunge`,`overhead_press`,`glute_bridge`],h=f.available?f.signedIn&&f.user?`
+import{I as e,L as t,M as n,R as r,_,v}from"./index-D1ZZxrMR.js";function o(s,c,l,u){let d=c.profile,f=c.syncClient.getStatus(),p=e()===`id`,m=[`goblet_squat`,`floor_press`,`one_arm_row`,`rdl`,`reverse_lunge`,`overhead_press`,`glute_bridge`],h=f.available?f.signedIn&&f.user?`
         <div class="panel stack-sm">
           <div class="kicker">${p?`Akun`:`Account`}</div>
           <div class="row-between">
