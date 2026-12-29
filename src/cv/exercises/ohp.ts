@@ -87,8 +87,8 @@ export class OhpAnalyzer implements ExerciseAnalyzer {
 
     const best = pickBetterSide(
       rawLandmarks,
-      [LM.NOSE, LM.LEFT_SHOULDER, LM.LEFT_ELBOW, LM.LEFT_WRIST, LM.LEFT_HIP, LM.LEFT_KNEE],
-      [LM.NOSE, LM.RIGHT_SHOULDER, LM.RIGHT_ELBOW, LM.RIGHT_WRIST, LM.RIGHT_HIP, LM.RIGHT_KNEE],
+      [LM.NOSE, LM.LEFT_SHOULDER, LM.LEFT_ELBOW, LM.LEFT_WRIST, LM.LEFT_HIP],
+      [LM.NOSE, LM.RIGHT_SHOULDER, LM.RIGHT_ELBOW, LM.RIGHT_WRIST, LM.RIGHT_HIP],
     );
     const isVisible = best.minVis >= 0.45 && best.allInBounds;
 
@@ -137,6 +137,9 @@ export class OhpAnalyzer implements ExerciseAnalyzer {
     const hip = pts[c.hip]!;
     const knee = pts[c.knee]!;
     const ankle = pts[c.ankle]!;
+    const kneesVisible =
+      (rawLandmarks[c.knee]?.visibility ?? 0) >= 0.58 &&
+      (rawLandmarks[c.ankle]?.visibility ?? 0) >= 0.52;
 
     const hasWorld = Boolean(worldLandmarks && worldLandmarks.length >= 33);
     const elbowAngle = hasWorld
@@ -145,24 +148,28 @@ export class OhpAnalyzer implements ExerciseAnalyzer {
     const shoulderFlexion = hasWorld
       ? angleBetween3D(worldLandmarks![c.hip]!, worldLandmarks![c.shoulder]!, worldLandmarks![c.elbow]!)
       : angleBetweenPoints(hip, shoulder, elbow);
-    const kneeAngle = hasWorld
-      ? angleBetween3D(worldLandmarks![c.hip]!, worldLandmarks![c.knee]!, worldLandmarks![c.ankle]!)
-      : angleBetweenPoints(hip, knee, ankle);
+    const kneeAngle = kneesVisible
+      ? hasWorld
+        ? angleBetween3D(worldLandmarks![c.hip]!, worldLandmarks![c.knee]!, worldLandmarks![c.ankle]!)
+        : angleBetweenPoints(hip, knee, ankle)
+      : 175;
     const trunkLean = hasWorld
       ? angleFromVertical3D(worldLandmarks![c.shoulder]!, worldLandmarks![c.hip]!)
       : angleFromVertical(shoulder, hip);
     const torsoLen = Math.max(distance2D(shoulder, hip), 1);
 
+    const shoulderSpan = distance2D(pts[LM.LEFT_SHOULDER]!, pts[LM.RIGHT_SHOULDER]!);
+    const isSideProfile = shoulderSpan < torsoLen * 0.48;
     const facingDir = nose.x >= shoulder.x ? 1 : -1;
-    const laybackDeg = (shoulder.x - hip.x) * facingDir < 0 ? trunkLean : 0;
-    const forwardDriftNorm = ((wrist.x - shoulder.x) * facingDir) / torsoLen;
+    const laybackDeg = isSideProfile && (shoulder.x - hip.x) * facingDir < 0 ? trunkLean : 0;
+    const forwardDriftNorm = isSideProfile ? ((wrist.x - shoulder.x) * facingDir) / torsoLen : 0;
 
     const atRack =
-      wrist.y >= shoulder.y - 0.25 * torsoLen && elbowAngle <= 98 && kneeAngle >= 152;
+      wrist.y >= shoulder.y - 0.32 * torsoLen && elbowAngle <= 106 && (!kneesVisible || kneeAngle >= 148);
     const atTopLockout =
-      elbowAngle >= 158 &&
-      shoulderFlexion >= 152 &&
-      wrist.y < shoulder.y - 0.72 * torsoLen;
+      elbowAngle >= 150 &&
+      shoulderFlexion >= 142 &&
+      wrist.y < shoulder.y - 0.45 * torsoLen;
 
     const liveFaults: FormFault[] = [];
     const highlighted = new Set<number>();
@@ -172,12 +179,12 @@ export class OhpAnalyzer implements ExerciseAnalyzer {
     let subCue = 'Press straight overhead without leg drive';
 
     if (this.phase === 'SETUP') {
-      if (atRack && laybackDeg <= 14) {
+      if (atRack && laybackDeg <= 16) {
         if (this.setupStableSinceMs === null) this.setupStableSinceMs = timestampMs;
-        if (timestampMs - this.setupStableSinceMs >= 450) {
+        if (timestampMs - this.setupStableSinceMs >= 380) {
           this.phase = 'LOCKOUT';
           cueBanner = 'READY — PRESS UP';
-          subCue = 'Keep ribs down and knees locked';
+          subCue = 'Keep ribs down and press overhead';
           voiceCue = {
             key: 'ready',
             priority: 'setup',
@@ -190,11 +197,11 @@ export class OhpAnalyzer implements ExerciseAnalyzer {
       } else {
         this.setupStableSinceMs = null;
         cueBanner = 'SET RACK AT SHOULDERS';
-        subCue = `Elbow ${Math.round(elbowAngle)} deg (need <= 98 deg)`;
+        subCue = `Elbow ${Math.round(elbowAngle)} deg (need <= 106 deg)`;
       }
     } else {
-      if (this.attemptStarted || elbowAngle > 106) {
-        if (kneeAngle < 148) {
+      if (this.attemptStarted || elbowAngle > 112) {
+        if (kneesVisible && kneeAngle < 146) {
           const fault: FormFault = {
             code: 'LEG_DRIVE',
             severity: 'major',

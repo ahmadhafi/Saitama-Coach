@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'saitama-shell-v28';
+const SHELL_CACHE = 'saitama-shell-v29';
 const MEDIA_CACHE = 'saitama-media-v1';
 
 // Lightweight core shell (<150 KB). Heavy sprites (1.5 MB) and MediaPipe WASM/models (~36 MB)
@@ -25,6 +25,7 @@ function isMediaOrMlAsset(pathname) {
 }
 
 self.addEventListener('install', (event) => {
+  self.skipWaiting();
   event.waitUntil(
     caches
       .open(SHELL_CACHE)

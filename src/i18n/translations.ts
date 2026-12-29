@@ -28,11 +28,11 @@ export function setLang(lang: AppLanguage): void {
 
 const UI_STRINGS: Record<string, { id: string; en: string }> = {
   // Navigation
-  nav_training: { id: 'Latihan', en: 'Training' },
-  nav_discover: { id: 'Jelajah', en: 'Discover' },
+  nav_training: { id: 'Beranda', en: 'Home' },
+  nav_discover: { id: 'Latihan', en: 'Workouts' },
   nav_nutrition: { id: 'Nutrisi', en: 'Nutrition' },
-  nav_report: { id: 'Laporan', en: 'Report' },
-  nav_settings: { id: 'Pengaturan', en: 'Settings' },
+  nav_report: { id: 'Progres', en: 'Progress' },
+  nav_settings: { id: 'Profil', en: 'Profile' },
 
   // Home / Training
   search_placeholder: { id: 'Cari latihan atau gerakan...', en: 'Search workouts or moves...' },

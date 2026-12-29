@@ -84,13 +84,13 @@ describe('3D Sprite Assets, Expanded Home Programs & Indonesian Coaching', () =>
 
   it('translates UI labels, HUD banners, and AI Voice cues cleanly between Indonesian and English', () => {
     setLang('id');
-    expect(t('nav_training')).toBe('Latihan');
+    expect(t('nav_training')).toBe('Beranda');
     expect(translateBanner('NOT COUNTED — SIT LOWER')).toContain('TIDAK DIHITUNG');
     expect(translateVoiceCue('Not counted. Keep your heels flat on the floor.')).toContain('tumit');
     expect(translateVoiceCue('Ready. Begin squats.')).toBe('Siap. Mulai squat.');
 
     setLang('en');
-    expect(t('nav_training')).toBe('Training');
+    expect(t('nav_training')).toBe('Home');
     expect(translateVoiceCue('Ready. Begin squats.')).toBe('Ready. Begin squats.');
     setLang('id');
   });

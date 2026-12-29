@@ -8,10 +8,11 @@ import type { StrengthExerciseId } from '../../domain/types';
 import { getLang } from '../../i18n/translations';
 import type { AppContext } from '../context';
 import { escapeHtml } from '../utils/html';
+import { icon } from '../utils/icons';
 
 /**
- * Renders the 48-72h Muscle Recovery Heatmap card + Spinlock Dumbbell Plate Calculator
- * + Personal Records (PR) & Estimated 1RM Board.
+ * Renders the 3D Muscle Activation & Fatigue Heatmap card (Board 2 Bottom-Center),
+ * Personal Records (PR) & Est. 1RM Board, and Spinlock Dumbbell Plate Calculator.
  */
 export function renderRecoveryHeatmapHtml(ctx: AppContext): string {
   const isId = getLang() === 'id';
@@ -26,6 +27,7 @@ export function renderRecoveryHeatmapHtml(ctx: AppContext): string {
           : m.status === 'recovering'
             ? 'is-recovering'
             : 'is-fatigued';
+      const loadPct = Math.max(8, 100 - m.recoveryPct);
       return `
         <div class="recovery-tile ${tone}">
           <div class="row-between">
@@ -33,20 +35,39 @@ export function renderRecoveryHeatmapHtml(ctx: AppContext): string {
             <span class="tabular recovery-pct">${m.recoveryPct}%</span>
           </div>
           <div class="recovery-bar-track"><div class="recovery-bar-fill" style="width:${m.recoveryPct}%"></div></div>
+          <div class="small muted tabular" style="font-size:10px;margin-top:3px">
+            ${isId ? `Beban ${loadPct}%` : `Load ${loadPct}%`}
+          </div>
         </div>
       `;
     })
     .join('');
 
   return `
-    <div class="panel stack-sm">
+    <div class="fm-glass-card stack-sm" style="padding:16px">
       <div class="row-between">
         <div>
-          <div class="kicker">${isId ? 'Pemulihan Otot 48–72 Jam' : '48–72h Muscle Recovery Map'}</div>
-          <h2 style="margin:0">${readyCount}/12 ${isId ? 'Otot Siap Latihan' : 'Muscles Fresh'}</h2>
+          <div class="kicker" style="margin:0">${isId ? 'Peta Aktivasi & Pemulihan Otot 3D' : '3D Muscle Activation & Fatigue Map'}</div>
+          <h2 style="margin:2px 0 0">${readyCount}/12 ${isId ? 'Otot Pulih & Siap' : 'Muscles Fresh & Ready'}</h2>
         </div>
-        <span class="small muted">${isId ? 'Hijau = Pulih • Merah = Istirahat' : 'Green = Fresh • Red = Rest'}</span>
+        <span class="fm-chip-cyan">48–72h</span>
       </div>
+
+      <!-- Bespoke Nano Banana 3 Dual Front/Back 3D Anatomical Heatmap -->
+      <div class="fm-anatomy-stage">
+        <img
+          src="./images/anatomy-3d-heatmap.jpg"
+          alt="${isId ? 'Peta Anatomi Aktivasi Otot 3D' : '3D Anatomical Muscle Activation Heatmap'}"
+          class="fm-anatomy-img"
+          loading="lazy"
+        />
+        <div class="fm-anatomy-legend">
+          <span>${isId ? 'Pulih' : 'Fresh'}</span>
+          <div class="fm-thermal-bar"></div>
+          <span>${isId ? 'Lelah' : 'Fatigue'}</span>
+        </div>
+      </div>
+
       <div class="recovery-grid">${chips}</div>
     </div>
   `;
@@ -79,13 +100,13 @@ export function renderPrAnd1RmHtml(ctx: AppContext): string {
     .join('');
 
   return `
-    <div class="panel stack-sm">
+    <div class="fm-glass-card stack-sm" style="padding:16px">
       <div class="row-between">
         <div>
-          <div class="kicker">${isId ? 'Rekor Pribadi & Estimasi 1RM (Epley)' : 'Personal Records & Est. 1RM (Epley)'}</div>
-          <h2 style="margin:0">${isId ? 'Kekuatan Dumbbell' : 'Dumbbell Strength PRs'}</h2>
+          <div class="kicker" style="margin:0">${isId ? 'Rekor Pribadi & Estimasi 1RM (Epley)' : 'Personal Records & Est. 1RM (Epley)'}</div>
+          <h2 style="margin:2px 0 0">${isId ? 'Kekuatan Dumbbell' : 'Dumbbell Strength PRs'}</h2>
         </div>
-        <span class="small muted">${isId ? 'per dumbbell' : 'per dumbbell'}</span>
+        <span class="fm-chip-cyan">${icon('dumbbell', 12)} ${isId ? 'per DB' : 'per DB'}</span>
       </div>
       <div class="table-wrap">
         <table class="data-table">
@@ -118,18 +139,18 @@ export function mountSpinlockCalculator(host: HTMLElement, defaultKg = 10): void
         : `<span class="small muted">${isId ? 'Batang kosong saja' : 'Empty bar only'}</span>`;
 
     host.innerHTML = `
-      <div class="panel stack-sm">
+      <div class="fm-glass-card stack-sm" style="padding:16px">
         <div class="row-between">
           <div>
-            <div class="kicker">${isId ? 'Alat Bantu Dumbbell Rumah' : 'Home Dumbbell Helper'}</div>
-            <h2 style="margin:0">${isId ? 'Kalkulator Piringan Spinlock' : 'Spinlock Plate Calculator'}</h2>
+            <div class="kicker" style="margin:0">${isId ? 'Alat Bantu Dumbbell Rumah' : 'Home Dumbbell Helper'}</div>
+            <h2 style="margin:2px 0 0">${isId ? 'Kalkulator Piringan Spinlock' : 'Spinlock Plate Calculator'}</h2>
           </div>
-          <span class="pro-badge-soft tabular">${res.actualKg} kg / DB</span>
+          <span class="fm-chip-cyan tabular">${res.actualKg} kg / DB</span>
         </div>
 
         <div class="grid-2">
           <div class="field">
-            <label for="calc-target-kg">${isId ? 'Target Berat (kg per dumbbell)' : 'Target per Dumbbell (kg)'}</label>
+            <label for="calc-target-kg">${isId ? 'Target Berat (kg / dumbbell)' : 'Target per Dumbbell (kg)'}</label>
             <input id="calc-target-kg" class="input tabular" type="number" step="0.5" min="2" max="50" value="${targetKg}" />
           </div>
           <div class="field">

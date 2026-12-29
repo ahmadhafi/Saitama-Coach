@@ -1,5 +1,5 @@
+import { computeProgressInsights } from '../../domain/analytics';
 import { computeDailyReadiness, shouldRecommendDeload } from '../../domain/gymScience';
-import { computeNutritionTargets, summarizeDailyIntake } from '../../domain/nutrition';
 import { buildStructuredProgramSteps, estimateProgramMins } from '../../domain/programStructure';
 import { addDaysISO, getMondayOfWeekISO } from '../../domain/schedule';
 import {
@@ -11,6 +11,7 @@ import {
 import { getLang, t, tFocus } from '../../i18n/translations';
 import type { AppContext } from '../context';
 import { escapeHtml } from '../utils/html';
+import { icon } from '../utils/icons';
 
 const FOCUS_TABS: ReadonlyArray<BodyFocusArea> = [
   'Abs',
@@ -24,17 +25,7 @@ const FOCUS_TABS: ReadonlyArray<BodyFocusArea> = [
   'Aerobic',
 ];
 
-const CHALLENGE_THEMES = [
-  'hw-ch-teal',
-  'hw-ch-flame',
-  'hw-ch-cobalt',
-  'hw-ch-emerald',
-] as const;
-
-type QuickFilterKey = 'all' | 'short' | 'muscle' | 'fatburn' | 'no_equip' | 'dumbbell' | 'aerobic';
-type PopularGoalTab = 'muscle' | 'fatburn' | 'keepfit';
-
-const BOLT_SVG = `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/></svg>`;
+const BOLT_SVG = `<svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/></svg>`;
 
 function renderLightningLevel(level: 1 | 2 | 3): string {
   return `
@@ -46,266 +37,250 @@ function renderLightningLevel(level: 1 | 2 | 3): string {
   `;
 }
 
-function formatLevel(level: 1 | 2 | 3, isId: boolean): string {
-  if (level === 1) return isId ? 'Pemula' : 'Beginner';
-  if (level === 2) return isId ? 'Menengah' : 'Intermediate';
-  return isId ? 'Lanjutan' : 'Advanced';
-}
-
-function isDumbbellProgram(p: WorkoutProgram): boolean {
-  const txt = `${p.title} ${p.subtitle} ${p.exercises.map((e) => e.name).join(' ')}`.toLowerCase();
-  return txt.includes('dumbbell') || txt.includes('goblet') || txt.includes('rdl') || txt.includes('curl');
+function getGreeting(isId: boolean): string {
+  const hr = new Date().getHours();
+  if (hr < 11) return isId ? 'Selamat pagi,' : 'Good morning,';
+  if (hr < 15) return isId ? 'Selamat siang,' : 'Good afternoon,';
+  if (hr < 19) return isId ? 'Selamat sore,' : 'Good evening,';
+  return isId ? 'Selamat malam,' : 'Good evening,';
 }
 
 export function renderHomeView(container: HTMLElement, ctx: AppContext): void {
   let selectedFocus: BodyFocusArea = 'Abs';
-  let activeQuickFilter: QuickFilterKey = 'all';
-  let activeGoalTab: PopularGoalTab = 'muscle';
   let searchQuery = '';
 
   const lang = getLang();
   const isId = lang === 'id';
-  const { dayLogs, profile, todayISO } = ctx;
+  const { dayLogs, profile, todayISO, workoutHistory, runs } = ctx;
+  const syncUser = ctx.syncClient.getStatus().user;
+  const displayName = syncUser?.displayName || (isId ? 'Atlet Saitama' : 'Saitama Athlete');
+  const initials = displayName
+    .split(/\s+/)
+    .map((w) => w[0] ?? '')
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+
   const mondayISO = getMondayOfWeekISO(todayISO);
   const goalTarget = profile.weeklyGoalDays ?? 5;
-
   let completedThisWeek = 0;
-  const dayPills = Array.from({ length: 7 }, (_, i) => {
+  for (let i = 0; i < 7; i++) {
     const iso = addDaysISO(mondayISO, i);
-    const dayNum = Number(iso.slice(8, 10));
     const log = dayLogs[iso];
-    const done = log?.status === 'completed' || log?.status === 'completed_minimum';
-    if (done) completedThisWeek += 1;
-    const isToday = iso === todayISO;
-    return `
-      <div class="hw2-day-item">
-        <div class="hw2-day-circle ${done ? 'is-done' : ''} ${isToday ? 'is-today' : ''}">${done ? '✓' : dayNum}</div>
-      </div>
-    `;
-  }).join('');
+    if (log?.status === 'completed' || log?.status === 'completed_minimum') {
+      completedThisWeek += 1;
+    }
+  }
 
+  const ins = computeProgressInsights({ profile, dayLogs, runs, todayISO });
   const todayWellness = ctx.wellnessLogs[todayISO] ?? null;
-  const latestWeight =
-    ctx.weightLogs.length > 0
-      ? ctx.weightLogs[ctx.weightLogs.length - 1]!.weightKg
-      : profile.weightKg ?? 65;
-  const workedOutToday =
-    dayLogs[todayISO]?.status === 'completed' ||
-    dayLogs[todayISO]?.status === 'completed_minimum' ||
-    ctx.workoutHistory.some((h) => h.dateISO === todayISO);
-  const nutTargets = computeNutritionTargets(profile, latestWeight, workedOutToday);
-  const intake = summarizeDailyIntake(todayWellness);
   const readiness = computeDailyReadiness(todayWellness, profile);
   const deloadDue = shouldRecommendDeload(dayLogs, profile);
 
-  let advisoryText = '';
+  const totalMins = Math.round(
+    workoutHistory.reduce((s, h) => s + (h.durationSec || 0), 0) / 60 +
+      runs.reduce((s, r) => s + (r.durationSec || 0), 0) / 60,
+  );
+  const totalKcal = Math.round(
+    workoutHistory.reduce((s, h) => s + (h.kcal || 0), 0) +
+      runs.reduce((s, r) => s + (r.actualKm || 0) * 60, 0),
+  );
+
+  // Pick the active challenge / routine card (Screen 1)
+  const challenges = WORKOUT_PROGRAMS.filter((p) => p.isChallenge);
+  const activeChallenge = challenges[0] ?? WORKOUT_PROGRAMS[0]!;
+  const activeDayNum = Math.min(
+    activeChallenge.daysTotal,
+    Math.max(1, profile.challengeProgress?.[activeChallenge.id] ?? 1),
+  );
+  const activeWeekNum = Math.ceil(activeDayNum / 7);
+  const activeDayInWeek = ((activeDayNum - 1) % 7) + 1;
+  const activePct = Math.max(8, Math.round(((activeDayNum - 1) / Math.max(1, activeChallenge.daysTotal)) * 100));
+
+  // Recovery SVG Ring math
+  const r = 42;
+  const circ = 2 * Math.PI * r;
+  const dashOffset = circ * (1 - Math.min(100, Math.max(5, readiness.score)) / 100);
+
+  let advisoryHtml = '';
   if (profile.recoveryMode === 'low_impact_cycle') {
-    advisoryText = isId ? '🌸 Mode Ramah Siklus aktif — pilih Aerobik ringan atau Peregangan' : '🌸 Low-Impact Cycle mode active — gentle Aerobic or Mobility';
+    advisoryHtml = `<div class="fm-advisory">${icon('heartPulse', 15)}<span>${isId ? 'Mode Pemulihan Ramah Siklus aktif — pilih Aerobik ringan atau Mobilitas.' : 'Low-Impact Recovery active — prioritize gentle Aerobic or Mobility.'}</span></div>`;
   } else if (deloadDue) {
-    advisoryText = isId ? '🛡️ Saran Deload: turunkan beban 25% minggu ini agar otot pulih optimal' : '🛡️ Deload Tip: drop load 25% this week for full recovery';
-  } else if ((profile.fastingMode ?? 'none') !== 'none') {
-    advisoryText = isId ? '🌙 Mode Puasa aktif — jaga hidrasi saat jendela makan' : '🌙 Fasting mode active — prioritize hydration in eating window';
+    advisoryHtml = `<div class="fm-advisory">${icon('shield', 15)}<span>${isId ? 'Rekomendasi Deload: kurangi beban 25% minggu ini agar otot pulih penuh.' : 'Deload tip: drop load 25% this week for full supercompensation.'}</span></div>`;
   }
 
   const customList = (profile.customPrograms ?? []).map(customProgramToWorkoutProgram);
-  const justForYouProgs = WORKOUT_PROGRAMS.filter(
-    (p) => !p.isChallenge && ['arm_beginner', 'aerobic_beginner', 'glutes_beginner', 'chest_beginner'].includes(p.id),
-  );
-  const stretchProgs = WORKOUT_PROGRAMS.filter(
-    (p) => !p.isChallenge && (p.bodyFocus === 'Mobility' || p.id.includes('mobility') || p.id.includes('stretch') || p.bodyFocus === 'Aerobic'),
-  ).slice(0, 4);
-
-  const quickTags: Array<{ id: QuickFilterKey; icon: string; label: string }> = [
-    { id: 'short', icon: '⏱', label: isId ? '4-12 mnt' : '4-12 min' },
-    { id: 'muscle', icon: '💪', label: isId ? 'Bangun Otot' : 'Build Muscle' },
-    { id: 'fatburn', icon: '🔥', label: isId ? 'Bakar Lemak' : 'Fat Burn' },
-    { id: 'no_equip', icon: '🏠', label: isId ? 'Tanpa Alat' : 'No Equip' },
-    { id: 'dumbbell', icon: '🏋️', label: 'Dumbbell' },
-    { id: 'aerobic', icon: '💃', label: isId ? 'Aerobik' : 'Aerobic' },
-  ];
 
   container.innerHTML = `
-    <div class="hw2-home">
-      <!-- 1. Clean Pill Search Bar -->
-      <div class="hw2-search-wrap">
-        <span class="hw2-search-ico" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        </span>
-        <input id="hw-search-input" class="hw2-search-input" type="search" placeholder="${escapeHtml(isId ? 'Cari latihan, otot, dumbbell, aerobik...' : 'Search workouts, muscles, dumbbell...')}" value="" />
-      </div>
+    <div class="fm-home">
+      <!-- 1. Executive Greeting Header (Exact Screen 1) -->
+      <header class="fm-greet-row">
+        <div>
+          <div class="fm-greet-sub">${icon('sun', 14)}<span>${getGreeting(isId)}</span></div>
+          <h1 class="fm-greet-name">${escapeHtml(displayName)}</h1>
+          <div class="fm-greet-motto">${icon('activity', 13)}<span>${isId ? 'Lebih kuat dari kemarin.' : 'Stronger than yesterday.'}</span></div>
+        </div>
+        <button id="fm-avatar-btn" class="fm-avatar-ring" type="button" aria-label="Profile">
+          <span>${escapeHtml(initials || 'SC')}</span>
+        </button>
+      </header>
 
-      ${advisoryText ? `<div class="hw2-advisory-pill">${advisoryText}</div>` : ''}
+      ${advisoryHtml}
 
-      <!-- 2. Weekly Goal Card -->
-      <section class="hw2-card hw2-goal-card">
-        <div class="hw2-card-head">
-          <h2 class="hw2-card-title">${t('weekly_goal')}</h2>
-          <button id="btn-edit-weekly-goal" class="hw2-goal-edit tabular" type="button" title="${isId ? 'Ubah target hari per minggu' : 'Edit weekly target'}">
-            <span class="hw2-goal-num">${completedThisWeek}</span><span class="muted">/${goalTarget}</span>
-            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-left:3px;opacity:0.65"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+      <!-- 2. Dual Executive Telemetry Cards: Recovery Ring + Daily Streak (Exact Screen 1) -->
+      <section class="fm-dual-grid">
+        <button id="fm-recovery-card" class="fm-glass-card fm-ring-card" type="button">
+          <div class="fm-ring-box">
+            <svg viewBox="0 0 100 100" class="fm-ring-svg">
+              <defs>
+                <linearGradient id="fmRecGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#84CC16" />
+                  <stop offset="55%" stop-color="#22C55E" />
+                  <stop offset="100%" stop-color="#06B6D4" />
+                </linearGradient>
+              </defs>
+              <circle cx="50" cy="50" r="${r}" class="fm-ring-bg" />
+              <circle cx="50" cy="50" r="${r}" class="fm-ring-fg" stroke="url(#fmRecGrad)" stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${dashOffset.toFixed(1)}" />
+            </svg>
+            <div class="fm-ring-inner">
+              <span class="fm-ring-kicker">${isId ? 'Pemulihan' : 'Recovery'}</span>
+              <span class="fm-ring-num tabular">${readiness.score}%</span>
+              <span class="fm-ring-sub">${isId ? 'Siap' : 'Complete'}</span>
+            </div>
+          </div>
+        </button>
+
+        <button id="fm-streak-card" class="fm-glass-card fm-streak-card" type="button">
+          <div class="fm-card-label">${isId ? 'Streak Harian' : 'Daily Streak'}</div>
+          <div class="fm-streak-mid">
+            <span class="fm-flame-badge">${icon('flame', 26)}</span>
+            <div class="fm-streak-val tabular">
+              <strong>${ins.currentStreakDays}</strong>
+              <span>${isId ? 'hari' : 'days'}</span>
+            </div>
+          </div>
+          <div class="fm-streak-foot">${
+            ins.currentStreakDays > 0
+              ? isId ? 'Pertahankan ritmemu!' : 'Keep it up!'
+              : isId ? 'Mulai hari pertamamu!' : 'Start day one!'
+          }</div>
+        </button>
+      </section>
+
+      <!-- 3. 3-Metric Compact Telemetry Strip (Exact Screen 1) -->
+      <section class="fm-glass-card fm-kpi-strip">
+        <div class="fm-kpi-item">
+          <div class="fm-kpi-head"><span class="fm-dot-lime">${icon('clock', 13)}</span><span>${isId ? 'Latihan' : 'Workout'}</span></div>
+          <div class="fm-kpi-val tabular"><strong>${totalMins}</strong> <span>${isId ? 'mnt' : 'min'}</span></div>
+        </div>
+        <div class="fm-kpi-div"></div>
+        <div class="fm-kpi-item">
+          <div class="fm-kpi-head"><span class="fm-dot-amber">${icon('flame', 13)}</span><span>${isId ? 'Kalori' : 'Calories'}</span></div>
+          <div class="fm-kpi-val tabular"><strong>${totalKcal}</strong> <span>kcal</span></div>
+        </div>
+        <div class="fm-kpi-div"></div>
+        <div class="fm-kpi-item">
+          <div class="fm-kpi-head"><span class="fm-dot-cyan">${icon('target', 13)}</span><span>${isId ? 'Minggu Ini' : 'Weekly'}</span></div>
+          <div class="fm-kpi-val tabular"><strong>${completedThisWeek}/${goalTarget}</strong> <span>${isId ? 'sesi' : 'days'}</span></div>
+        </div>
+      </section>
+
+      <!-- 4. Active Training Routine Card (Exact Screen 1) -->
+      <section class="fm-section">
+        <div class="fm-sec-head">
+          <h2 class="fm-sec-title">${isId ? 'Rutinitas Latihan Aktif' : 'Active Training Routine'}</h2>
+          <button id="fm-all-routines-btn" class="fm-link-btn" type="button">${isId ? 'Semua' : 'All'} ›</button>
+        </div>
+        <div id="fm-active-routine" class="fm-glass-card fm-routine-card" role="button" tabindex="0" data-open-prog="${escapeHtml(activeChallenge.id)}">
+          <img class="fm-routine-thumb" src="${escapeHtml(activeChallenge.image)}" alt="${escapeHtml(activeChallenge.title)}" />
+          <div class="fm-routine-body">
+            <div class="fm-routine-title">${escapeHtml(activeChallenge.title)}</div>
+            <div class="fm-routine-sub">${escapeHtml(activeChallenge.subtitle)}</div>
+            <span class="fm-week-pill tabular">${isId ? `Minggu ${activeWeekNum} • Hari ${activeDayInWeek}` : `Week ${activeWeekNum} • Day ${activeDayInWeek}`}</span>
+            <div class="fm-routine-prog">
+              <div class="fm-prog-track"><div class="fm-prog-fill" style="width:${activePct}%"></div></div>
+              <span class="fm-prog-txt tabular">${activeDayNum}/${activeChallenge.daysTotal}</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. Quick Actions 4-Tile Grid (Exact Screen 1) -->
+      <section class="fm-section">
+        <div class="fm-sec-head">
+          <h2 class="fm-sec-title">${isId ? 'Aksi Cepat' : 'Quick Actions'}</h2>
+        </div>
+        <div class="fm-qa-grid">
+          <button id="qa-start-workout" class="fm-qa-tile is-primary" type="button" data-open-prog="${escapeHtml(activeChallenge.id)}">
+            <span class="fm-qa-ico is-lime">${icon('bolt', 20)}</span>
+            <span class="fm-qa-lbl">${isId ? 'Mulai Latihan' : 'Start Workout'}</span>
+          </button>
+          <button id="qa-scan-food" class="fm-qa-tile" type="button">
+            <span class="fm-qa-ico is-cyan">${icon('camera', 19)}</span>
+            <span class="fm-qa-lbl">${isId ? 'Scan Makanan' : 'Scan Food'}</span>
+          </button>
+          <button id="qa-ai-pose" class="fm-qa-tile" type="button">
+            <span class="fm-qa-ico is-emerald">${icon('activity', 19)}</span>
+            <span class="fm-qa-lbl">${isId ? 'AI Postur' : 'AI Pose'}</span>
+          </button>
+          <button id="qa-analytics" class="fm-qa-tile" type="button">
+            <span class="fm-qa-ico is-amber">${icon('sliders', 19)}</span>
+            <span class="fm-qa-lbl">${isId ? 'Biometrik 3D' : '3D Analytics'}</span>
           </button>
         </div>
-        <div class="hw2-day-row">${dayPills}</div>
       </section>
 
-      <!-- 3. Challenge Horizontal Carousel -->
-      <section class="hw2-section">
-        <div class="hw2-sec-head">
-          <h2 class="hw2-sec-title">${t('challenge_heading')}</h2>
-          <button id="btn-more-challenges" class="hw2-more-link" type="button">${isId ? 'Lainnya' : 'More'} ›</button>
+      <!-- 6. Search & Body Focus Programs Catalog -->
+      <section class="fm-section">
+        <div class="fm-sec-head">
+          <h2 class="fm-sec-title">${t('body_focus_heading')}</h2>
+          <button id="btn-create-custom" class="fm-link-btn" type="button">+ ${isId ? 'Kustom' : 'Custom'}</button>
         </div>
-        <div id="hw-challenges-list" class="hw2-ch-carousel"></div>
-      </section>
-
-      <!-- 4. Body Focus Section (Tabs + 3-Level List + 2-Row Quick Filter Tags) -->
-      <section class="hw2-section">
-        <div class="hw2-sec-head">
-          <h2 class="hw2-sec-title">${t('body_focus_heading')}</h2>
+        <div class="fm-search-wrap">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.65;flex-shrink:0"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input id="hw-search-input" class="fm-search-input" type="search" placeholder="${escapeHtml(isId ? 'Cari latihan, dumbbell, aerobik...' : 'Search workouts, dumbbell, aerobic...')}" value="" />
         </div>
         <div id="hw-focus-strip" class="hw2-pill-strip">
           ${FOCUS_TABS.map(
             (tab) =>
-              `<button class="hw2-focus-pill ${tab === selectedFocus ? 'is-active' : ''}" type="button" data-focus-tab="${tab}">${tFocus(tab)}</button>`,
+              `<button class="fm-pill-tab ${tab === selectedFocus ? 'is-active' : ''}" type="button" data-focus-tab="${tab}">${tFocus(tab)}</button>`,
           ).join('')}
         </div>
-        <div id="hw-focus-list" class="hw2-focus-stack"></div>
-
-        <div id="hw-quick-tags" class="hw2-quick-tags">
-          ${quickTags
-            .map(
-              (tag) =>
-                `<button class="hw2-qtag" type="button" data-qtag="${tag.id}"><span>${tag.icon}</span> ${escapeHtml(tag.label)}</button>`,
-            )
-            .join('')}
-        </div>
+        <div id="hw-focus-list" class="fm-list-wrap"></div>
       </section>
 
-      <!-- 5. Custom Workout Gradient Banner -->
-      <section class="hw2-section">
-        <div class="hw2-sec-head">
-          <h2 class="hw2-sec-title">${isId ? 'Latihan Kustom' : 'Custom Workout'}</h2>
-        </div>
-        <div class="hw2-custom-banner" id="btn-create-custom" role="button" tabindex="0">
-          <div class="hw2-custom-copy">
-            <div class="hw2-custom-title">${isId ? 'BUAT LATIHAN\nSENDIRI' : 'CREATE\nYOUR OWN'}</div>
-            <span class="hw2-white-pill">${isId ? 'MULAI' : 'GO'}</span>
-          </div>
-          <div class="hw2-custom-art" aria-hidden="true">
-            <div class="hw2-glass-badge">
-              <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-            </div>
-          </div>
-        </div>
-        ${
-          customList.length > 0
-            ? `<div class="hw2-card hw2-list-card" style="margin-top:10px">
+      ${
+        customList.length > 0
+          ? `<section class="fm-section">
+              <div class="fm-sec-head">
+                <h2 class="fm-sec-title">${isId ? 'Program Kustom Kamu' : 'Your Custom Plans'}</h2>
+              </div>
+              <div class="fm-glass-card fm-list-card">
                 ${customList
                   .map(
                     (cp) => `
-                  <div class="hw2-prog-row">
-                    <img class="hw2-prog-thumb" src="${escapeHtml(cp.image)}" alt="${escapeHtml(cp.title)}" loading="lazy" data-open-prog="${escapeHtml(cp.id)}" />
-                    <div class="hw2-prog-info" data-open-prog="${escapeHtml(cp.id)}">
-                      <div class="hw2-prog-title">${escapeHtml(cp.title)}</div>
-                      <div class="hw2-prog-meta tabular">${cp.durationMins} ${t('mins')} • ${cp.exercises.length} ${t('exercises')}</div>
+                  <div class="fm-prog-row">
+                    <img class="fm-prog-thumb" src="${escapeHtml(cp.image)}" alt="${escapeHtml(cp.title)}" loading="lazy" data-open-prog="${escapeHtml(cp.id)}" />
+                    <div class="fm-prog-info" data-open-prog="${escapeHtml(cp.id)}">
+                      <div class="fm-prog-title">${escapeHtml(cp.title)}</div>
+                      <div class="fm-prog-meta tabular">${cp.durationMins} ${t('mins')} &bull; ${cp.exercises.length} ${t('exercises')}</div>
                     </div>
-                    <button class="hw2-circle-go" type="button" data-edit-custom="${escapeHtml(cp.id)}" aria-label="Edit">✎</button>
+                    <button class="fm-row-btn" type="button" data-edit-custom="${escapeHtml(cp.id)}" aria-label="Edit">${icon('edit', 14)}</button>
                   </div>`,
                   )
                   .join('')}
-              </div>`
-            : ''
-        }
-      </section>
-
-      <!-- 6. Saitama Signature Recommended Daily Fuel & Readiness Banner -->
-      <section class="hw2-section">
-        <div class="hw2-sec-head">
-          <h2 class="hw2-sec-title">${isId ? 'Rekomendasi Hari Ini' : 'Recommended'}</h2>
-          <button id="btn-open-nutrition" class="hw2-more-link" type="button">${isId ? 'Nutrisi' : 'Nutrition'} ›</button>
-        </div>
-        <div class="hw2-fuel-banner">
-          <div class="hw2-fuel-top">
-            <div>
-              <div class="hw2-fuel-title">${isId ? 'KESIAPAN & NUTRISI' : 'DAILY READINESS'}</div>
-              <div class="hw2-fuel-sub tabular">
-                ${isId ? 'Skor' : 'Score'} <strong>${readiness.score}/100</strong> •
-                <span id="home-water-val">${(intake.waterMl / 1000).toFixed(2)}L</span>/${(nutTargets.waterMl / 1000).toFixed(1)}L •
-                Protein <strong>${intake.proteinG}g</strong>/${nutTargets.proteinG}g
               </div>
-            </div>
-          </div>
-          <div class="hw2-fuel-actions">
-            <button id="home-quick-water" class="hw2-white-pill" type="button">+250 ml 💧</button>
-            <button id="glance-protein" class="hw2-translucent-pill" type="button">${isId ? 'Catat Makan ›' : 'Log Meal ›'}</button>
-          </div>
-        </div>
-      </section>
+            </section>`
+          : ''
+      }
 
-      <!-- 7. Just For You (2-Row Horizontal Cards) -->
-      <section class="hw2-section">
-        <div class="hw2-sec-head">
-          <h2 class="hw2-sec-title">${isId ? 'Khusus Untukmu' : 'Just For You'}</h2>
-          <button class="hw2-more-link" type="button" data-go-discover="1">${isId ? 'Lainnya' : 'More'} ›</button>
+      <!-- 7. 30-Day Challenges Carousel -->
+      <section class="fm-section">
+        <div class="fm-sec-head">
+          <h2 class="fm-sec-title">${t('challenge_heading')}</h2>
+          <button id="btn-more-challenges" class="fm-link-btn" type="button">${isId ? 'Lainnya' : 'More'} ›</button>
         </div>
-        <div class="hw2-jfy-scroll">
-          ${justForYouProgs
-            .map((p) => {
-              const steps = buildStructuredProgramSteps(p);
-              const mins = estimateProgramMins(steps);
-              return `
-                <button class="hw2-jfy-card" type="button" data-open-prog="${escapeHtml(p.id)}">
-                  <img class="hw2-jfy-thumb" src="${escapeHtml(p.image)}" alt="${escapeHtml(p.title)}" loading="lazy" />
-                  <div class="hw2-jfy-body">
-                    <div class="hw2-prog-title">${escapeHtml(p.title)}</div>
-                    <div class="hw2-prog-meta tabular">${mins} ${t('mins')} • ${escapeHtml(formatLevel(p.level, isId))}</div>
-                  </div>
-                </button>`;
-            })
-            .join('')}
-        </div>
-      </section>
-
-      <!-- 8. Stretch & Warm Up (Horizontal Photo Overlay Cards) -->
-      <section class="hw2-section">
-        <div class="hw2-sec-head">
-          <h2 class="hw2-sec-title">${isId ? 'Peregangan & Pemanasan' : 'Stretch & Warm Up'}</h2>
-          <button class="hw2-more-link" type="button" data-go-discover="1">${isId ? 'Lainnya' : 'More'} ›</button>
-        </div>
-        <div class="hw2-stretch-scroll">
-          ${stretchProgs
-            .map(
-              (p) => `
-              <button class="hw2-stretch-card" type="button" data-open-prog="${escapeHtml(p.id)}">
-                <img class="hw2-stretch-img" src="${escapeHtml(p.image)}" alt="${escapeHtml(p.title)}" loading="lazy" />
-                <div class="hw2-stretch-scrim"></div>
-                <span class="hw2-stretch-title">${escapeHtml(p.title)}</span>
-              </button>`,
-            )
-            .join('')}
-        </div>
-      </section>
-
-      <!-- 9. Popular Goals (Tabbed White Card Stack with Circular Arrow Buttons) -->
-      <section class="hw2-section">
-        <div class="hw2-sec-head">
-          <h2 class="hw2-sec-title">${isId ? 'Tujuan Populer' : 'Popular Goals'}</h2>
-        </div>
-        <div id="hw-goal-tabs" class="hw2-pill-strip">
-          <button class="hw2-focus-pill is-active" type="button" data-gtab="muscle">${isId ? 'Bangun Otot' : 'Build Muscle'}</button>
-          <button class="hw2-focus-pill" type="button" data-gtab="fatburn">${isId ? 'Bakar Lemak' : 'Burn Fat'}</button>
-          <button class="hw2-focus-pill" type="button" data-gtab="keepfit">${isId ? 'Tetap Bugar' : 'Keep Fit'}</button>
-        </div>
-        <div id="hw-goal-list" class="hw2-card hw2-list-card"></div>
-      </section>
-
-      <!-- 10. Explore More Dark Photographic Banner -->
-      <section class="hw2-explore-banner" data-go-discover="1" role="button" tabindex="0">
-        <img class="hw2-explore-bg" src="./images/hero-saitama.jpg" alt="" loading="lazy" />
-        <div class="hw2-explore-scrim"></div>
-        <div class="hw2-explore-inner">
-          <div class="hw2-explore-title">${isId ? 'Jelajahi lebih banyak\nlatihan rumahan' : 'Explore more\nworkouts'}</div>
-          <span class="hw2-white-pill">${isId ? 'Buka' : 'Go'}</span>
-        </div>
+        <div id="hw-challenges-list" class="fm-ch-carousel"></div>
       </section>
     </div>
   `;
@@ -322,8 +297,7 @@ export function renderHomeView(container: HTMLElement, ctx: AppContext): void {
   const renderDynamicLists = () => {
     const q = searchQuery.trim().toLowerCase();
 
-    // 1) Challenges Carousel
-    const challenges = WORKOUT_PROGRAMS.filter(
+    const chList = WORKOUT_PROGRAMS.filter(
       (p) =>
         p.isChallenge &&
         (!q ||
@@ -333,84 +307,64 @@ export function renderHomeView(container: HTMLElement, ctx: AppContext): void {
     );
     const chEl = container.querySelector<HTMLElement>('#hw-challenges-list');
     if (chEl) {
-      chEl.innerHTML =
-        challenges.length === 0
-          ? `<div class="hw2-card small muted" style="padding:16px">${isId ? 'Tidak ada tantangan yang cocok.' : 'No matching challenges.'}</div>`
-          : challenges
-              .map((p, idx) => {
-                const dayNum = Math.min(p.daysTotal, Math.max(1, profile.challengeProgress?.[p.id] ?? 1));
-                const doneDays = Math.max(0, dayNum - 1);
-                const pct = Math.min(100, Math.round((doneDays / Math.max(1, p.daysTotal)) * 100));
-                const themeCls = CHALLENGE_THEMES[idx % CHALLENGE_THEMES.length];
-                return `
-                  <article class="hw2-ch-card ${themeCls}">
-                    <img class="hw2-ch-photo" src="${escapeHtml(p.image)}" alt="${escapeHtml(p.title)}" loading="lazy" />
-                    <div class="hw2-ch-grad"></div>
-                    <div class="hw2-ch-content">
-                      <div class="hw2-ch-kicker">${p.daysTotal} ${isId ? 'HARI' : 'DAYS'} • ${escapeHtml(p.title)}</div>
-                      <div class="hw2-ch-day">${isId ? 'HARI' : 'DAY'} ${dayNum}</div>
-                      <div class="hw2-ch-prog-row">
-                        <span class="tabular">${doneDays}/${p.daysTotal}</span>
-                        <span class="hw2-ch-bar"><span class="hw2-ch-bar-fill" style="width:${Math.max(4, pct)}%"></span></span>
-                      </div>
-                      <button class="hw2-ch-cta" type="button" data-open-prog="${escapeHtml(p.id)}">
-                        <span>${isId ? `MULAI HARI ${dayNum}` : `START DAY ${dayNum}`}</span>
-                        <span class="hw2-ch-play">▸</span>
-                      </button>
-                    </div>
-                  </article>
-                `;
-              })
-              .join('');
+      chEl.innerHTML = chList
+        .map((p) => {
+          const dayNum = Math.min(p.daysTotal, Math.max(1, profile.challengeProgress?.[p.id] ?? 1));
+          const pct = Math.max(5, Math.round(((dayNum - 1) / Math.max(1, p.daysTotal)) * 100));
+          return `
+            <article class="fm-ch-card" data-open-prog="${escapeHtml(p.id)}">
+              <img class="fm-ch-img" src="${escapeHtml(p.image)}" alt="${escapeHtml(p.title)}" loading="lazy" />
+              <div class="fm-ch-scrim"></div>
+              <div class="fm-ch-inner">
+                <span class="fm-ch-badge">${p.daysTotal} ${isId ? 'HARI' : 'DAYS'}</span>
+                <div class="fm-ch-title">${escapeHtml(p.title)}</div>
+                <div class="fm-ch-day">${isId ? 'HARI' : 'DAY'} ${dayNum}</div>
+                <div class="fm-prog-track"><div class="fm-prog-fill" style="width:${pct}%"></div></div>
+                <button class="fm-lime-btn" type="button" data-open-prog="${escapeHtml(p.id)}">
+                  <span>${isId ? `Mulai Hari ${dayNum}` : `Start Day ${dayNum}`}</span>
+                  ${icon('arrowRight', 15)}
+                </button>
+              </div>
+            </article>
+          `;
+        })
+        .join('');
       bindProgramLinks(chEl);
     }
 
-    // 2) Body Focus List (respecting search query + quick filter tags + selected focus tab)
     const nonChallenges = WORKOUT_PROGRAMS.filter((p) => !p.isChallenge);
-    let focusPrograms: WorkoutProgram[];
-    if (q) {
-      focusPrograms = nonChallenges.filter(
-        (p) =>
-          p.title.toLowerCase().includes(q) ||
-          (p.bodyFocus ?? '').toLowerCase().includes(q) ||
-          p.exercises.some((e) => e.name.toLowerCase().includes(q)),
-      );
-    } else if (activeQuickFilter !== 'all') {
-      focusPrograms = nonChallenges.filter((p) => {
-        if (activeQuickFilter === 'short') return estimateProgramMins(buildStructuredProgramSteps(p)) <= 14;
-        if (activeQuickFilter === 'muscle') return ['Arm', 'Chest', 'Back', 'Shoulder', 'Shoulder & Back', 'Forearm', 'Leg'].includes(p.bodyFocus ?? '');
-        if (activeQuickFilter === 'fatburn') return p.bodyFocus === 'Fat Burn' || p.bodyFocus === 'Aerobic' || p.bodyFocus === 'Full Body';
-        if (activeQuickFilter === 'no_equip') return !isDumbbellProgram(p);
-        if (activeQuickFilter === 'dumbbell') return isDumbbellProgram(p);
-        if (activeQuickFilter === 'aerobic') return p.bodyFocus === 'Aerobic';
-        return true;
-      }).slice(0, 6);
-    } else {
-      focusPrograms = nonChallenges.filter(
-        (p) =>
-          p.bodyFocus === selectedFocus ||
-          (selectedFocus === 'Back' && p.bodyFocus === 'Shoulder & Back') ||
-          (selectedFocus === 'Shoulder' && p.bodyFocus === 'Shoulder & Back'),
-      );
-    }
+    const focusPrograms: WorkoutProgram[] = q
+      ? nonChallenges.filter(
+          (p) =>
+            p.title.toLowerCase().includes(q) ||
+            (p.bodyFocus ?? '').toLowerCase().includes(q) ||
+            p.exercises.some((e) => e.name.toLowerCase().includes(q)),
+        )
+      : nonChallenges.filter(
+          (p) =>
+            p.bodyFocus === selectedFocus ||
+            (selectedFocus === 'Back' && p.bodyFocus === 'Shoulder & Back') ||
+            (selectedFocus === 'Shoulder' && p.bodyFocus === 'Shoulder & Back'),
+        );
 
     const focusEl = container.querySelector<HTMLElement>('#hw-focus-list');
     if (focusEl) {
       focusEl.innerHTML =
         focusPrograms.length === 0
-          ? `<div class="hw2-card small muted" style="padding:16px">${isId ? 'Tidak ada latihan yang cocok.' : 'No matching workouts.'}</div>`
-          : `<div class="hw2-card hw2-list-card">${focusPrograms
+          ? `<div class="fm-glass-card small muted" style="padding:16px">${isId ? 'Tidak ada latihan yang cocok.' : 'No matching workouts.'}</div>`
+          : `<div class="fm-glass-card fm-list-card">${focusPrograms
               .map((p) => {
                 const steps = buildStructuredProgramSteps(p);
                 const mins = estimateProgramMins(steps);
                 return `
-                  <button class="hw2-prog-row" type="button" data-open-prog="${escapeHtml(p.id)}">
-                    <img class="hw2-prog-thumb" src="${escapeHtml(p.image)}" alt="${escapeHtml(p.title)}" loading="lazy" />
-                    <div class="hw2-prog-info">
-                      <div class="hw2-prog-title">${escapeHtml(p.title)}</div>
-                      <div class="hw2-prog-meta tabular">${mins} ${t('mins')} • ${steps.length} ${t('exercises')}</div>
+                  <button class="fm-prog-row" type="button" data-open-prog="${escapeHtml(p.id)}">
+                    <img class="fm-prog-thumb" src="${escapeHtml(p.image)}" alt="${escapeHtml(p.title)}" loading="lazy" />
+                    <div class="fm-prog-info">
+                      <div class="fm-prog-title">${escapeHtml(p.title)}</div>
+                      <div class="fm-prog-meta tabular">${mins} ${t('mins')} &bull; ${steps.length} ${t('exercises')}</div>
                       ${renderLightningLevel(p.level)}
                     </div>
+                    <span class="fm-row-arrow">${icon('arrowRight', 14)}</span>
                   </button>
                 `;
               })
@@ -419,62 +373,26 @@ export function renderHomeView(container: HTMLElement, ctx: AppContext): void {
     }
   };
 
-  const renderPopularGoals = () => {
-    const listEl = container.querySelector<HTMLElement>('#hw-goal-list');
-    if (!listEl) return;
-    const nonCh = WORKOUT_PROGRAMS.filter((p) => !p.isChallenge);
-    const items =
-      activeGoalTab === 'muscle'
-        ? nonCh.filter((p) => ['leg_advanced', 'abs_intermediate', 'arm_intermediate', 'chest_intermediate'].includes(p.id)).slice(0, 3)
-        : activeGoalTab === 'fatburn'
-          ? nonCh.filter((p) => p.bodyFocus === 'Fat Burn' || p.bodyFocus === 'Aerobic').slice(0, 3)
-          : nonCh.filter((p) => p.bodyFocus === 'Full Body' || p.bodyFocus === 'Mobility' || p.bodyFocus === 'Glutes').slice(0, 3);
-
-    listEl.innerHTML =
-      items
-        .map((p) => {
-          const steps = buildStructuredProgramSteps(p);
-          const mins = estimateProgramMins(steps);
-          return `
-            <button class="hw2-prog-row" type="button" data-open-prog="${escapeHtml(p.id)}">
-              <img class="hw2-prog-thumb" src="${escapeHtml(p.image)}" alt="${escapeHtml(p.title)}" loading="lazy" />
-              <div class="hw2-prog-info">
-                <div class="hw2-prog-title">${escapeHtml(p.title)}</div>
-                <div class="hw2-prog-meta tabular">${mins} ${t('mins')} • ${escapeHtml(formatLevel(p.level, isId))}</div>
-              </div>
-              <span class="hw2-circle-go" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg></span>
-            </button>
-          `;
-        })
-        .join('') +
-      `<button class="hw2-card-foot-more" type="button" data-go-discover="1">${isId ? 'Selengkapnya' : 'More'} ›</button>`;
-    bindProgramLinks(listEl);
-    for (const b of listEl.querySelectorAll('[data-go-discover]')) {
-      b.addEventListener('click', () => ctx.navigate('discover'));
-    }
-  };
-
   renderDynamicLists();
-  renderPopularGoals();
   bindProgramLinks(container);
 
-  // Interactive bindings
-  container.querySelector<HTMLInputElement>('#hw-search-input')?.addEventListener('input', (ev) => {
-    searchQuery = (ev.target as HTMLInputElement).value;
-    renderDynamicLists();
+  container.querySelector('#fm-avatar-btn')?.addEventListener('click', () => ctx.navigate('settings'));
+  container.querySelector('#fm-recovery-card')?.addEventListener('click', () => ctx.navigate('report'));
+  container.querySelector('#fm-streak-card')?.addEventListener('click', () => ctx.navigate('report'));
+  container.querySelector('#fm-all-routines-btn')?.addEventListener('click', () => ctx.navigate('discover'));
+  container.querySelector('#btn-more-challenges')?.addEventListener('click', () => ctx.navigate('discover'));
+  container.querySelector('#qa-scan-food')?.addEventListener('click', () => {
+    try {
+      sessionStorage.setItem('saitama_nut_tab', 'scanner');
+    } catch {
+      // Ignore storage errors
+    }
+    ctx.navigate('nutrition');
   });
+  container.querySelector('#qa-ai-pose')?.addEventListener('click', () => ctx.navigate('practice'));
+  container.querySelector('#qa-analytics')?.addEventListener('click', () => ctx.navigate('report'));
+  container.querySelector('#btn-create-custom')?.addEventListener('click', () => ctx.openBuilder());
 
-  container.querySelector('#btn-edit-weekly-goal')?.addEventListener('click', async () => {
-    const nextGoal = goalTarget >= 7 ? 3 : goalTarget + 1;
-    const nextProfile = { ...ctx.profile, weeklyGoalDays: nextGoal };
-    await ctx.store.saveProfile(nextProfile);
-    await ctx.refreshState(true);
-    renderHomeView(container, ctx);
-  });
-
-  container.querySelector('#btn-create-custom')?.addEventListener('click', () => {
-    ctx.openBuilder();
-  });
   for (const btn of container.querySelectorAll<HTMLButtonElement>('[data-edit-custom]')) {
     btn.addEventListener('click', () => {
       const cid = btn.dataset['editCustom'];
@@ -482,30 +400,9 @@ export function renderHomeView(container: HTMLElement, ctx: AppContext): void {
     });
   }
 
-  container.querySelector('#btn-more-challenges')?.addEventListener('click', () => ctx.navigate('discover'));
-  container.querySelector('#btn-open-nutrition')?.addEventListener('click', () => ctx.navigate('nutrition'));
-  container.querySelector('#glance-protein')?.addEventListener('click', () => ctx.navigate('nutrition'));
-  for (const el of container.querySelectorAll<HTMLElement>('[data-go-discover]')) {
-    el.addEventListener('click', () => ctx.navigate('discover'));
-  }
-
-  container.querySelector('#home-quick-water')?.addEventListener('click', async () => {
-    const existing = ctx.wellnessLogs[todayISO] ?? {
-      dateISO: todayISO,
-      waterMl: 0,
-      meals: [],
-      updatedAtISO: new Date().toISOString(),
-    };
-    const next = {
-      ...existing,
-      waterMl: Math.min(8000, existing.waterMl + 250),
-      updatedAtISO: new Date().toISOString(),
-    };
-    await ctx.store.saveWellness(next);
-    ctx.wellnessLogs[todayISO] = next;
-    const waterEl = container.querySelector('#home-water-val');
-    if (waterEl) waterEl.textContent = `${(next.waterMl / 1000).toFixed(2)}L`;
-    void ctx.refreshState(true);
+  container.querySelector<HTMLInputElement>('#hw-search-input')?.addEventListener('input', (ev) => {
+    searchQuery = (ev.target as HTMLInputElement).value;
+    renderDynamicLists();
   });
 
   for (const tabBtn of container.querySelectorAll<HTMLButtonElement>('[data-focus-tab]')) {
@@ -513,38 +410,10 @@ export function renderHomeView(container: HTMLElement, ctx: AppContext): void {
       const next = tabBtn.dataset['focusTab'] as BodyFocusArea | undefined;
       if (!next) return;
       selectedFocus = next;
-      activeQuickFilter = 'all';
       for (const b of container.querySelectorAll('[data-focus-tab]')) {
         b.classList.toggle('is-active', b === tabBtn);
       }
-      for (const qbtn of container.querySelectorAll('[data-qtag]')) {
-        qbtn.classList.remove('is-active');
-      }
       renderDynamicLists();
-    });
-  }
-
-  for (const qBtn of container.querySelectorAll<HTMLButtonElement>('[data-qtag]')) {
-    qBtn.addEventListener('click', () => {
-      const key = qBtn.dataset['qtag'] as QuickFilterKey | undefined;
-      if (!key) return;
-      activeQuickFilter = activeQuickFilter === key ? 'all' : key;
-      for (const b of container.querySelectorAll('[data-qtag]')) {
-        b.classList.toggle('is-active', b.getAttribute('data-qtag') === activeQuickFilter);
-      }
-      renderDynamicLists();
-    });
-  }
-
-  for (const gBtn of container.querySelectorAll<HTMLButtonElement>('[data-gtab]')) {
-    gBtn.addEventListener('click', () => {
-      const tab = gBtn.dataset['gtab'] as PopularGoalTab | undefined;
-      if (!tab) return;
-      activeGoalTab = tab;
-      for (const b of container.querySelectorAll('[data-gtab]')) {
-        b.classList.toggle('is-active', b === gBtn);
-      }
-      renderPopularGoals();
     });
   }
 }

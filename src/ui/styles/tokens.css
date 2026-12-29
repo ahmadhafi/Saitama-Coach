@@ -1,87 +1,76 @@
 :root {
-  color-scheme: light;
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  color-scheme: dark;
+  --font-sans: "Inter", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif;
+  --font-display: "Plus Jakarta Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
 
-  /* Saitama Coach Pro — Light (Crisp borderless white surfaces on soft studio gray) */
-  --bg: #f5f6fa;
-  --bg-outer: #e7ebf2;
-  --surface: #ffffff;
-  --surface-alt: #f0f3f8;
-  --border: #eaedf3;
-  --border-strong: #d0d7e3;
-  --ink: #111827;
-  --ink-muted: #6b7280;
+  /* Saitama Coach AI — Signature Obsidian, Electric Lime & Cyan Glow System */
+  --bg: #080c12;
+  --bg-outer: #04070b;
+  --surface: #111822;
+  --surface-alt: #16202d;
+  --surface-glass: rgba(17, 24, 34, 0.84);
+  --border: rgba(34, 211, 238, 0.13);
+  --border-strong: rgba(34, 211, 238, 0.28);
+  --ink: #f8fafc;
+  --ink-muted: #8b9bb0;
 
-  /* Saitama Signature Accent: Electric Cobalt + Energy Flame */
-  --accent: #1e62ff;
-  --accent-hover: #144ee0;
-  --accent-ink: #ffffff;
-  --accent-soft: #ebf2ff;
-  --flame: #ff5630;
-  --gold: #f59e0b;
+  /* Core Signature Accents */
+  --lime: #84cc16;
+  --lime-bright: #a3e635;
+  --emerald: #22c55e;
+  --cyan: #06b6d4;
+  --cyan-glow: #22d3ee;
+  --amber: #f59e0b;
+  --flame: #fb923c;
+  --gold: #fbbf24;
+
+  /* Mapped primary action tokens */
+  --accent: #22c55e;
+  --accent-hover: #16a34a;
+  --accent-ink: #06120c;
+  --accent-soft: rgba(34, 197, 94, 0.14);
+  --cyan-soft: rgba(6, 182, 212, 0.14);
 
   /* Semantic feedback */
-  --fault-ink: #dc2626;
-  --fault-bg: #fef2f2;
+  --fault-ink: #fca5a5;
+  --fault-bg: rgba(239, 68, 68, 0.14);
   --fault-border: #ef4444;
-  --ok-ink: #16a34a;
+  --ok-ink: #4ade80;
 
-  /* Soft elevation & modern mobile geometry */
-  --shadow-sm: 0 2px 10px rgba(15, 23, 42, 0.045);
-  --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08);
-  --radius: 18px;
-  --radius-sm: 13px;
-  --nav-height: 64px;
+  /* Depth & Geometry */
+  --shadow-sm: 0 2px 14px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(34, 211, 238, 0.12);
+  --glow-lime: 0 0 20px rgba(132, 204, 22, 0.32);
+  --glow-cyan: 0 0 20px rgba(6, 182, 212, 0.28);
+  --radius: 20px;
+  --radius-sm: 14px;
+  --nav-height: 66px;
   --max-width: 960px;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    /* Saitama Coach Pro — Dark (Sleek deep obsidian) */
-    --bg: #0b0e14;
-    --bg-outer: #05070a;
-    --surface: #141923;
-    --surface-alt: #1c2331;
-    --border: rgba(255, 255, 255, 0.07);
-    --border-strong: rgba(255, 255, 255, 0.14);
-    --ink: #f8fafc;
-    --ink-muted: #94a3b8;
-    --accent: #3b82f6;
-    --accent-hover: #2563eb;
-    --accent-ink: #ffffff;
-    --accent-soft: rgba(59, 130, 246, 0.16);
-    --flame: #ff6b4a;
-    --gold: #fbbf24;
-    --fault-ink: #fca5a5;
-    --fault-bg: #2a1418;
-    --fault-border: #ef4444;
-    --ok-ink: #4ade80;
-    --shadow-sm: 0 2px 12px rgba(0, 0, 0, 0.28);
-    --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.45);
-  }
-}
-
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --bg: #0b0e14;
-  --bg-outer: #05070a;
-  --surface: #141923;
-  --surface-alt: #1c2331;
-  --border: rgba(255, 255, 255, 0.07);
-  --border-strong: rgba(255, 255, 255, 0.14);
-  --ink: #f8fafc;
-  --ink-muted: #94a3b8;
-  --accent: #3b82f6;
-  --accent-hover: #2563eb;
+/* Clean Optional Light Mode when explicitly selected in Profile/Settings */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f7fb;
+  --bg-outer: #e5ebf3;
+  --surface: #ffffff;
+  --surface-alt: #eef3f9;
+  --surface-glass: rgba(255, 255, 255, 0.9);
+  --border: #dfe7f1;
+  --border-strong: #c4d2e4;
+  --ink: #0b1220;
+  --ink-muted: #5c6b80;
+  --accent: #16a34a;
+  --accent-hover: #15803d;
   --accent-ink: #ffffff;
-  --accent-soft: rgba(59, 130, 246, 0.16);
-  --flame: #ff6b4a;
-  --gold: #fbbf24;
-  --fault-ink: #fca5a5;
-  --fault-bg: #2a1418;
+  --accent-soft: rgba(22, 163, 74, 0.11);
+  --cyan-soft: rgba(6, 182, 212, 0.12);
+  --fault-ink: #dc2626;
+  --fault-bg: #fef2f2;
   --fault-border: #ef4444;
-  --ok-ink: #4ade80;
-  --shadow-sm: 0 2px 12px rgba(0, 0, 0, 0.28);
-  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.45);
+  --ok-ink: #15803d;
+  --shadow-sm: 0 2px 10px rgba(15, 23, 42, 0.05);
+  --shadow-md: 0 10px 26px rgba(15, 23, 42, 0.09);
+  --glow-lime: 0 6px 18px rgba(22, 163, 74, 0.25);
+  --glow-cyan: 0 6px 18px rgba(6, 182, 212, 0.22);
 }

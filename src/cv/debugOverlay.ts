@@ -13,8 +13,9 @@ export interface OverlayRenderOptions {
 }
 
 /**
- * Draws a sleek, minimal real-time joint-tracking overlay directly on top of the live camera feed.
- * Zero black-screen stickmen and zero raw developer debug HUD boxes.
+ * Draws the futuristic glowing Cyan + Electric Lime real-time joint-tracking skeleton
+ * directly over the live camera feed (matching Board 1 & 2 Screen 2).
+ * Fault joints illuminate in crisp signal red. Zero black-screen stickmen.
  */
 export function renderPoseOverlay(opts: OverlayRenderOptions): void {
   const { ctx, width, height, landmarks, analysis, mirrorX } = opts;
@@ -22,7 +23,6 @@ export function renderPoseOverlay(opts: OverlayRenderOptions): void {
 
   if (!landmarks || landmarks.length < 33) return;
 
-  // Exact object-fit: cover projection from video space -> canvas viewport
   const vw = opts.videoWidth && opts.videoWidth > 0 ? opts.videoWidth : width;
   const vh = opts.videoHeight && opts.videoHeight > 0 ? opts.videoHeight : height;
   const coverScale = Math.max(width / vw, height / vh);
@@ -52,17 +52,20 @@ export function renderPoseOverlay(opts: OverlayRenderOptions): void {
     const pa = toCanvas(a);
     const pb = toCanvas(b);
     if (!pa || !pb) continue;
-    const lowVis = pa.vis < 0.45 || pb.vis < 0.45;
-    if (lowVis) continue;
+    if (pa.vis < 0.45 || pb.vis < 0.45) continue;
     const faultBone = hasFault && (highlighted.has(a) || highlighted.has(b));
 
     ctx.save();
     if (faultBone) {
-      ctx.strokeStyle = 'rgba(239, 68, 68, 0.92)';
+      ctx.shadowColor = 'rgba(239, 68, 68, 0.75)';
+      ctx.shadowBlur = 10;
+      ctx.strokeStyle = '#EF4444';
       ctx.lineWidth = 4;
     } else {
-      ctx.strokeStyle = 'rgba(34, 197, 94, 0.72)';
-      ctx.lineWidth = 2.6;
+      ctx.shadowColor = 'rgba(6, 182, 212, 0.7)';
+      ctx.shadowBlur = 10;
+      ctx.strokeStyle = '#22D3EE';
+      ctx.lineWidth = 2.8;
     }
     ctx.beginPath();
     ctx.moveTo(pa.x, pa.y);
@@ -90,12 +93,16 @@ export function renderPoseOverlay(opts: OverlayRenderOptions): void {
     const p = toCanvas(idx);
     if (!p || p.vis < 0.45) continue;
     const isFault = highlighted.has(idx);
-    ctx.fillStyle = isFault ? '#EF4444' : '#FFFFFF';
-    ctx.strokeStyle = isFault ? '#7F1D1D' : 'rgba(15, 23, 42, 0.8)';
+    ctx.save();
+    ctx.shadowColor = isFault ? 'rgba(239, 68, 68, 0.85)' : 'rgba(132, 204, 22, 0.85)';
+    ctx.shadowBlur = 10;
+    ctx.fillStyle = isFault ? '#EF4444' : '#A3E635';
+    ctx.strokeStyle = '#061018';
     ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.arc(p.x, p.y, isFault ? 6.5 : 4, 0, Math.PI * 2);
+    ctx.arc(p.x, p.y, isFault ? 6.5 : 4.8, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+    ctx.restore();
   }
 }

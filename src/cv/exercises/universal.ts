@@ -36,6 +36,7 @@ interface UniversalConfig {
   angleLabel: string;
   metric: 'elbow' | 'shoulderLift' | 'hip';
   direction: 'flex_to_target' | 'extend_to_target' | 'lift_to_target';
+  bilateralMode?: 'active_min' | 'both_avg';
   startDeg: number;
   targetDeg: number;
   minAttemptDelta: number;
@@ -51,6 +52,7 @@ interface UniversalConfig {
     upperArmAngle: number;
     plankAngle: number;
     hipAngle: number;
+    bodyHorizDeg: number;
     shoulder: number;
     elbow: number;
     hip: number;
@@ -61,8 +63,8 @@ interface UniversalConfig {
 
 class UniversalExerciseAnalyzer implements ExerciseAnalyzer {
   readonly id: CameraExerciseId;
-  private readonly smoother = new PoseSmoother(1.3, 0.04, 1.0);
-  private readonly occlusion = new OcclusionGate(220);
+  private readonly smoother = new PoseSmoother(1.4, 0.04, 1.0);
+  private readonly occlusion = new OcclusionGate(240);
 
   private phase: RepPhase = 'SETUP';
   private validReps = 0;
@@ -74,6 +76,8 @@ class UniversalExerciseAnalyzer implements ExerciseAnalyzer {
   private extremeDeg = 180;
   private holdAccumMs = 0;
   private lastTickMs: number | null = null;
+  private lockedSide: 'left' | 'right' | null = null;
+  private switchSideSinceMs: number | null = null;
   private latchedFaults = new Map<string, FormFault>();
   private lastRepEvent: RepEvent | null = null;
 
@@ -94,6 +98,8 @@ class UniversalExerciseAnalyzer implements ExerciseAnalyzer {
     this.extremeDeg = this.cfg.direction === 'flex_to_target' ? 180 : 0;
     this.holdAccumMs = 0;
     this.lastTickMs = null;
+    this.lockedSide = null;
+    this.switchSideSinceMs = null;
     this.latchedFaults.clear();
     this.lastRepEvent = null;
   }
@@ -128,8 +134,44 @@ class UniversalExerciseAnalyzer implements ExerciseAnalyzer {
         ? [LM.RIGHT_SHOULDER, LM.RIGHT_ELBOW, LM.RIGHT_WRIST, LM.RIGHT_HIP]
         : [LM.RIGHT_SHOULDER, LM.RIGHT_HIP, LM.RIGHT_KNEE, LM.RIGHT_ANKLE];
 
-    const best = pickBetterSide(rawLandmarks, leftIdx, rightIdx);
-    const isVisible = best.minVis >= 0.45 && best.allInBounds;
+    const bestRaw = pickBetterSide(rawLandmarks, leftIdx, rightIdx);
+    const minVisFor = (idxs: number[]) =>
+      idxs.reduce((m, i) => Math.min(m, rawLandmarks[i]?.visibility ?? 0), 1);
+    const inBoundsFor = (idxs: number[]) =>
+      idxs.every((i) => {
+        const lm = rawLandmarks[i];
+        return Boolean(lm && lm.x >= 0.01 && lm.x <= 0.99 && lm.y >= 0.01 && lm.y <= 0.99);
+      });
+    const leftVis = minVisFor(leftIdx);
+    const rightVis = minVisFor(rightIdx);
+    const bothVisible =
+      leftVis >= 0.5 && rightVis >= 0.5 && inBoundsFor(leftIdx) && inBoundsFor(rightIdx);
+
+    // Side-lock hysteresis prevents phantom jumps from left<->right flicker mid-rep
+    if (this.lockedSide === null) {
+      this.lockedSide = bestRaw.side;
+    } else if (bestRaw.side !== this.lockedSide) {
+      const lockedVis = this.lockedSide === 'left' ? leftVis : rightVis;
+      const otherVis = bestRaw.side === 'left' ? leftVis : rightVis;
+      if (otherVis >= lockedVis + 0.16 || lockedVis < 0.42) {
+        if (this.switchSideSinceMs === null) this.switchSideSinceMs = timestampMs;
+        if (timestampMs - this.switchSideSinceMs >= 380) {
+          this.lockedSide = bestRaw.side;
+          this.switchSideSinceMs = null;
+        }
+      } else {
+        this.switchSideSinceMs = null;
+      }
+    } else {
+      this.switchSideSinceMs = null;
+    }
+
+    const activeSide = this.lockedSide;
+    const activeIdx = activeSide === 'left' ? leftIdx : rightIdx;
+    const activeMinVis = activeSide === 'left' ? leftVis : rightVis;
+    const activeInBounds = inBoundsFor(activeIdx);
+    const isVisible = activeMinVis >= 0.44 && activeInBounds;
+    const best = { side: activeSide, minVis: activeMinVis, allInBounds: activeInBounds };
 
     if (this.occlusion.update(isVisible, timestampMs)) {
       this.attemptStarted = false;
@@ -169,19 +211,36 @@ class UniversalExerciseAnalyzer implements ExerciseAnalyzer {
     const pts = toPixelLandmarks(smoothed, frameWidth, frameHeight);
     const c = SIDE_CHAINS[best.side];
     const shoulder = pts[c.shoulder]!;
-    const elbow = pts[c.elbow]!;
-    const wrist = pts[c.wrist]!;
     const hip = pts[c.hip]!;
     const knee = pts[c.knee]!;
     const ankle = pts[c.ankle]!;
 
     const hasWorld = Boolean(worldLandmarks && worldLandmarks.length >= 33);
-    const elbowAngle = hasWorld
-      ? angleBetween3D(worldLandmarks![c.shoulder]!, worldLandmarks![c.elbow]!, worldLandmarks![c.wrist]!)
-      : angleBetweenPoints(shoulder, elbow, wrist);
-    const upperArmAngle = hasWorld
-      ? angleBetween3D(worldLandmarks![c.hip]!, worldLandmarks![c.shoulder]!, worldLandmarks![c.elbow]!)
-      : angleBetweenPoints(hip, shoulder, elbow);
+    const calcElbow = (side: 'left' | 'right') => {
+      const sc = SIDE_CHAINS[side];
+      return hasWorld
+        ? angleBetween3D(worldLandmarks![sc.shoulder]!, worldLandmarks![sc.elbow]!, worldLandmarks![sc.wrist]!)
+        : angleBetweenPoints(pts[sc.shoulder]!, pts[sc.elbow]!, pts[sc.wrist]!);
+    };
+    const calcUpperArm = (side: 'left' | 'right') => {
+      const sc = SIDE_CHAINS[side];
+      return hasWorld
+        ? angleBetween3D(worldLandmarks![sc.hip]!, worldLandmarks![sc.shoulder]!, worldLandmarks![sc.elbow]!)
+        : angleBetweenPoints(pts[sc.hip]!, pts[sc.shoulder]!, pts[sc.elbow]!);
+    };
+
+    let elbowAngle = calcElbow(best.side);
+    let upperArmAngle = calcUpperArm(best.side);
+    if (bothVisible && this.cfg.bilateralMode === 'active_min') {
+      // Allows BOTH simultaneous dumbbell curls AND alternating left/right curls in front view!
+      elbowAngle = Math.min(calcElbow('left'), calcElbow('right'));
+      upperArmAngle = Math.min(calcUpperArm('left'), calcUpperArm('right'));
+    } else if (bothVisible && this.cfg.bilateralMode === 'both_avg') {
+      // Requires BOTH arms lifting cleanly together in front-view lateral raises!
+      elbowAngle = (calcElbow('left') + calcElbow('right')) * 0.5;
+      upperArmAngle = (calcUpperArm('left') + calcUpperArm('right')) * 0.5;
+    }
+
     const hipAngle = hasWorld
       ? angleBetween3D(worldLandmarks![c.shoulder]!, worldLandmarks![c.hip]!, worldLandmarks![c.knee]!)
       : angleBetweenPoints(shoulder, hip, knee);
@@ -191,6 +250,10 @@ class UniversalExerciseAnalyzer implements ExerciseAnalyzer {
     const trunkLean = hasWorld
       ? angleFromVertical3D(worldLandmarks![c.shoulder]!, worldLandmarks![c.hip]!)
       : angleFromVertical(shoulder, hip);
+    const bodyHorizDeg =
+      (Math.atan2(Math.abs(shoulder.y - hip.y), Math.max(1e-4, Math.abs(shoulder.x - hip.x))) *
+        180) /
+      Math.PI;
 
     // Special handling for AI Posture-Checked Holds (plank, side plank, superman, cobra, mat stretches)
     if (this.cfg.id === 'core_hold') {
@@ -304,6 +367,7 @@ class UniversalExerciseAnalyzer implements ExerciseAnalyzer {
           upperArmAngle,
           plankAngle,
           hipAngle,
+          bodyHorizDeg,
           shoulder: c.shoulder,
           elbow: c.elbow,
           hip: c.hip,
@@ -522,25 +586,25 @@ export const FLOOR_PRESS_SPEC = makeSimpleSpec(
     angleLabel: 'ELBOW',
     metric: 'elbow',
     direction: 'flex_to_target',
-    startDeg: 148,
-    targetDeg: 96,
+    startDeg: 140,
+    targetDeg: 98,
     minAttemptDelta: 18,
-    minRepMs: 650,
+    minRepMs: 500,
     jointIdx: 'upper',
     readyText: 'Ready. Begin floor press.',
-    targetHint: 'Lower triceps to floor (<= 96 deg), press to lockout',
+    targetHint: 'Lower elbows to floor (<= 98 deg), press straight up',
     shallowCode: 'SHALLOW_PRESS',
     shallowBanner: 'NOT COUNTED — LOWER DEEPER',
     shallowVoice: 'Not counted. Lower your elbows until triceps touch the floor.',
-    checkFormFault: ({ hipAngle, shoulder, hip, knee }) => {
-      if (hipAngle > 155) {
+    checkFormFault: ({ bodyHorizDeg, shoulder, hip }) => {
+      if (bodyHorizDeg > 42) {
         return {
-          code: 'HIPS_SHIFT',
+          code: 'NOT_LYING_FLAT',
           severity: 'major',
-          shortBanner: 'NOT COUNTED — KEEP HIPS DOWN',
-          voiceCue: 'Not counted. Keep your knees bent and lower back flat.',
-          detail: `Hip angle ${Math.round(hipAngle)} deg`,
-          joints: [shoulder, hip, knee],
+          shortBanner: 'NOT COUNTED — LIE FLAT ON MAT',
+          voiceCue: 'Not counted. Lie flat on your back on the mat.',
+          detail: `Torso tilt ${Math.round(bodyHorizDeg)} deg — lie flat`,
+          joints: [shoulder, hip],
         };
       }
       return null;
@@ -554,13 +618,13 @@ export const FLOOR_PRESS_SPEC = makeSimpleSpec(
     cameraDistance: '1.8 - 2.2 m',
     orientationHint: 'Lie flat sideways to the phone with arm, shoulder, and hip visible.',
     leadByExampleSteps: [
-      'Start with arms pressed straight above your chest (elbows >= 148 deg).',
-      'Lower slowly for 3 seconds until elbows hit ~90-96 deg (triceps touch floor).',
-      'Pause briefly, then press smoothly to full lockout.',
+      'Lie flat with dumbbells pressed above your chest (elbows >= 140 deg).',
+      'Lower slowly until triceps touch the floor (<= 98 deg).',
+      'Press smoothly back to full lockout to count 1 rep.',
     ],
-    countedRules: ['Elbows lower to <= 96 deg', 'Full press lockout >= 148 deg', 'Controlled tempo'],
-    rejectedRules: ['Half reps that stop above 96 deg', 'Bridging/shifting hips during press'],
-    unjudgedDisclosure: 'Elbow flare angle (45 deg from torso) is self-checked from a side view.',
+    countedRules: ['Lying flat on mat', 'Elbows lower to <= 98 deg', 'Full press lockout >= 140 deg'],
+    rejectedRules: ['Half reps that stop above 98 deg', 'Not lying flat on the mat'],
+    unjudgedDisclosure: 'Keep elbows angled ~45 deg from ribs to protect shoulders.',
     demoNote: 'Side view floor press guide',
     presets: () => [
       { id: 'good', label: 'Sim Good Rep', description: 'Full depth press.', durationMs: 2600, frameAt: (t) => buildPushupPose({ progress: repWave(t), depth: 1 }) },
@@ -574,24 +638,25 @@ export const ROW_SPEC = makeSimpleSpec(
     angleLabel: 'ELBOW',
     metric: 'elbow',
     direction: 'flex_to_target',
-    startDeg: 142,
-    targetDeg: 88,
+    bilateralMode: 'active_min',
+    startDeg: 134,
+    targetDeg: 95,
     minAttemptDelta: 18,
-    minRepMs: 550,
+    minRepMs: 450,
     jointIdx: 'upper',
     readyText: 'Ready. Begin rows.',
-    targetHint: 'Hinge flat, pull elbow past 88 deg toward hip',
+    targetHint: 'Hinge forward, pull elbow past 95 deg toward hip',
     shallowCode: 'SHORT_PULL',
     shallowBanner: 'NOT COUNTED — PULL HIGHER',
     shallowVoice: 'Not counted. Pull the dumbbell all the way toward your hip.',
     checkFormFault: ({ trunkLean, shoulder, hip }) => {
-      if (trunkLean < 22) {
+      if (trunkLean < 16) {
         return {
           code: 'TORSO_STAND',
           severity: 'major',
           shortBanner: 'NOT COUNTED — HINGE FORWARD',
           voiceCue: 'Not counted. Keep your torso hinged forward instead of standing up.',
-          detail: `Torso lean ${Math.round(trunkLean)} deg (need >= 22 deg)`,
+          detail: `Torso lean ${Math.round(trunkLean)} deg (need >= 16 deg)`,
           joints: [shoulder, hip],
         };
       }
@@ -601,18 +666,18 @@ export const ROW_SPEC = makeSimpleSpec(
   {
     name: 'Dumbbell Row',
     stageLabel: 'Back / Pull',
-    cameraAngle: 'Pure side view',
+    cameraAngle: 'Side or 45° angle',
     cameraHeight: 'Waist height',
     cameraDistance: '1.8 - 2.4 m',
-    orientationHint: 'Stand sideways so torso hinge, shoulder, elbow, and wrist are clear.',
+    orientationHint: 'Stand sideways or 45° so torso hinge, shoulder, elbow, and wrist are clear.',
     leadByExampleSteps: [
-      'Hinge forward 35-55 deg with a flat spine and arm extended down.',
-      'Pull elbow back toward your hip pocket until elbow bends <= 88 deg.',
+      'Hinge forward 30-55 deg with a flat spine and arm extended down (>= 134 deg).',
+      'Pull elbow back toward your hip pocket until elbow bends <= 95 deg.',
       'Lower slowly to full arm extension before next rep.',
     ],
-    countedRules: ['Torso stays hinged >= 22 deg', 'Full elbow pull <= 88 deg', 'Full stretch >= 142 deg'],
+    countedRules: ['Torso stays hinged >= 16 deg', 'Full elbow pull <= 95 deg', 'Full stretch >= 134 deg'],
     rejectedRules: ['Standing up / swinging torso', 'Short half-pulls'],
-    unjudgedDisclosure: 'Upper-back rounding under loose shirts should be self-checked.',
+    unjudgedDisclosure: 'Works for single-arm and two-arm dumbbell rows.',
     demoNote: 'Side view hinged row guide',
     presets: () => [
       { id: 'good', label: 'Sim Good Rep', description: 'Clean hinged row.', durationMs: 2600, frameAt: (t) => buildRdlPose({ progress: repWave(t), depth: 0.9, kneeBendDeg: 20 }) },
@@ -626,34 +691,35 @@ export const CURL_SPEC = makeSimpleSpec(
     angleLabel: 'ELBOW',
     metric: 'elbow',
     direction: 'flex_to_target',
-    startDeg: 142,
-    targetDeg: 65,
-    minAttemptDelta: 22,
-    minRepMs: 550,
+    bilateralMode: 'active_min',
+    startDeg: 136,
+    targetDeg: 72,
+    minAttemptDelta: 20,
+    minRepMs: 450,
     jointIdx: 'upper',
     readyText: 'Ready. Begin curls.',
-    targetHint: 'Pin elbows, curl <= 65 deg, lower fully',
+    targetHint: 'Pin elbows, curl <= 72 deg, lower fully',
     shallowCode: 'PARTIAL_CURL',
     shallowBanner: 'NOT COUNTED — CURL HIGHER',
     shallowVoice: 'Not counted. Curl all the way up to full contraction.',
     checkFormFault: ({ upperArmAngle, trunkLean, shoulder, elbow, hip }) => {
-      if (upperArmAngle > 38) {
+      if (upperArmAngle > 48) {
         return {
           code: 'ELBOW_SWING',
           severity: 'major',
           shortBanner: 'NOT COUNTED — PIN ELBOWS',
           voiceCue: 'Not counted. Stop swinging your elbows forward.',
-          detail: `Upper arm drift ${Math.round(upperArmAngle)} deg (max 38 deg)`,
+          detail: `Upper arm drift ${Math.round(upperArmAngle)} deg (max 48 deg)`,
           joints: [shoulder, elbow],
         };
       }
-      if (trunkLean > 22) {
+      if (trunkLean > 24) {
         return {
           code: 'TORSO_SWING',
           severity: 'major',
           shortBanner: 'NOT COUNTED — STAND TALL',
           voiceCue: 'Not counted. Do not lean back to swing the weight.',
-          detail: `Torso lean ${Math.round(trunkLean)} deg (max 22 deg)`,
+          detail: `Torso lean ${Math.round(trunkLean)} deg (max 24 deg)`,
           joints: [shoulder, hip],
         };
       }
@@ -663,19 +729,19 @@ export const CURL_SPEC = makeSimpleSpec(
   {
     name: 'Dumbbell Curl',
     stageLabel: 'Arms / Biceps',
-    cameraAngle: 'Pure side view',
+    cameraAngle: 'Front, 45°, or side view',
     cameraHeight: 'Chest / waist height',
-    cameraDistance: '1.8 - 2.2 m',
-    orientationHint: 'Stand sideways with shoulder, elbow, wrist, and hip fully visible.',
+    cameraDistance: '1.8 - 2.4 m',
+    orientationHint: 'Stand facing camera or at 45° with shoulders, elbows, wrists, and hips visible.',
     leadByExampleSteps: [
-      'Stand tall with arms straight down (>= 142 deg) and elbows pinned to ribs.',
-      'Curl smoothly up until elbow angle hits <= 65 deg without swinging.',
-      'Lower for 2 seconds back to full extension to count the rep.',
+      'Stand tall with dumbbells hanging straight down (>= 136 deg) and elbows pinned.',
+      'Curl smoothly up until elbow angle hits <= 72 deg without swinging.',
+      'Lower with control back to full extension to count the rep.',
     ],
-    countedRules: ['Peak curl <= 65 deg', 'Elbows stay pinned (<= 38 deg drift)', 'Tall posture (<= 22 deg lean)'],
-    rejectedRules: ['Elbow swinging forward', 'Leaning back with momentum', 'Half reps'],
-    unjudgedDisclosure: 'Forearm twist/supination is self-checked from a side view.',
-    demoNote: 'Side view strict curl guide',
+    countedRules: ['Peak curl <= 72 deg', 'Elbows stay pinned (<= 48 deg drift)', 'Tall posture (<= 24 deg lean)'],
+    rejectedRules: ['Swinging elbows wildly forward', 'Leaning back with momentum', 'Half reps'],
+    unjudgedDisclosure: 'Tracks both simultaneous and alternating dumbbell curls accurately in 3D.',
+    demoNote: 'Strict dumbbell curl guide',
     presets: () => [
       { id: 'good', label: 'Sim Good Rep', description: 'Strict bicep curl.', durationMs: 2500, frameAt: (t) => buildOhpPose({ progress: repWave(t), heightRatio: 0.7 }) },
     ],
@@ -688,13 +754,14 @@ export const TRICEP_EXT_SPEC = makeSimpleSpec(
     angleLabel: 'ELBOW',
     metric: 'elbow',
     direction: 'flex_to_target',
-    startDeg: 148,
-    targetDeg: 85,
+    bilateralMode: 'active_min',
+    startDeg: 142,
+    targetDeg: 90,
     minAttemptDelta: 20,
-    minRepMs: 550,
+    minRepMs: 450,
     jointIdx: 'upper',
     readyText: 'Ready. Begin tricep extensions.',
-    targetHint: 'Bend elbows <= 85 deg, press to full lockout',
+    targetHint: 'Bend elbows <= 90 deg, press to full lockout',
     shallowCode: 'SHORT_RANGE',
     shallowBanner: 'NOT COUNTED — FULL BEND',
     shallowVoice: 'Not counted. Bend your elbows further before locking out.',
@@ -715,18 +782,18 @@ export const TRICEP_EXT_SPEC = makeSimpleSpec(
   {
     name: 'Tricep Extension / Dip',
     stageLabel: 'Arms / Triceps',
-    cameraAngle: 'Side view',
+    cameraAngle: 'Side or 45° view',
     cameraHeight: 'Chest height',
     cameraDistance: '1.8 - 2.2 m',
-    orientationHint: 'Keep your working arm and torso fully visible from the side.',
+    orientationHint: 'Keep your working arm and torso fully visible.',
     leadByExampleSteps: [
-      'Start at straight elbow lockout (>= 148 deg).',
-      'Bend elbows with control until <= 85 deg.',
+      'Start at straight elbow lockout (>= 142 deg).',
+      'Bend elbows with control until <= 90 deg.',
       'Extend fully back to lockout to count the rep.',
     ],
-    countedRules: ['Full bend <= 85 deg', 'Full elbow lockout >= 148 deg', 'Steady torso'],
+    countedRules: ['Full bend <= 90 deg', 'Full elbow lockout >= 142 deg', 'Steady torso'],
     rejectedRules: ['Incomplete extension', 'Excessive torso lean/sway'],
-    unjudgedDisclosure: 'Elbow flare is self-checked.',
+    unjudgedDisclosure: 'Keep upper arms close to head/ribs.',
     demoNote: 'Side view tricep guide',
     presets: () => [
       { id: 'good', label: 'Sim Good Rep', description: 'Clean extension.', durationMs: 2500, frameAt: (t) => buildOhpPose({ progress: repWave(t), heightRatio: 1 }) },
@@ -740,17 +807,28 @@ export const LATERAL_RAISE_SPEC = makeSimpleSpec(
     angleLabel: 'ARM LIFT',
     metric: 'shoulderLift',
     direction: 'lift_to_target',
-    startDeg: 32,
-    targetDeg: 75,
+    bilateralMode: 'both_avg',
+    startDeg: 36,
+    targetDeg: 72,
     minAttemptDelta: 18,
-    minRepMs: 550,
+    minRepMs: 450,
     jointIdx: 'upper',
     readyText: 'Ready. Begin raises.',
-    targetHint: 'Lift arms to shoulder height (>= 75 deg)',
+    targetHint: 'Lift BOTH arms to shoulder height (72–120 deg)',
     shallowCode: 'LOW_RAISE',
     shallowBanner: 'NOT COUNTED — LIFT HIGHER',
     shallowVoice: 'Not counted. Raise arms up to shoulder height.',
-    checkFormFault: ({ trunkLean, shoulder, hip }) => {
+    checkFormFault: ({ trunkLean, upperArmAngle, shoulder, elbow, hip }) => {
+      if (upperArmAngle > 135) {
+        return {
+          code: 'TOO_HIGH_SWING',
+          severity: 'major',
+          shortBanner: 'NOT COUNTED — STOP AT SHOULDER LEVEL',
+          voiceCue: 'Not counted. Stop at shoulder height without swinging overhead.',
+          detail: `Arm raised too high (${Math.round(upperArmAngle)} deg)`,
+          joints: [shoulder, elbow],
+        };
+      }
       if (trunkLean > 22) {
         return {
           code: 'BODY_SWING',
@@ -769,16 +847,16 @@ export const LATERAL_RAISE_SPEC = makeSimpleSpec(
     stageLabel: 'Shoulders',
     cameraAngle: 'Front view',
     cameraHeight: 'Chest height',
-    cameraDistance: '2.0 - 2.4 m',
-    orientationHint: 'Face the camera directly with arms and hips clearly visible.',
+    cameraDistance: '2.0 - 2.6 m',
+    orientationHint: 'Face the camera directly with BOTH arms and hips clearly visible.',
     leadByExampleSteps: [
-      'Start tall with arms resting near your sides (<= 32 deg).',
-      'Raise smoothly to shoulder height (>= 75 deg) without shrugging.',
+      'Start tall with dumbbells resting at your sides (<= 36 deg).',
+      'Raise BOTH arms smoothly to shoulder height (72–120 deg) without shrugging.',
       'Lower slowly for 2 seconds to count the rep.',
     ],
-    countedRules: ['Arm reaches >= 75 deg', 'No torso swing (<= 22 deg)', 'Controlled lower'],
-    rejectedRules: ['Partial low lifts', 'Swinging hips or torso'],
-    unjudgedDisclosure: 'Light plates prevent neck tension.',
+    countedRules: ['Both arms reach shoulder height (>= 72 deg)', 'Stop at shoulder level (<= 135 deg)', 'No torso swing (<= 22 deg)'],
+    rejectedRules: ['Partial low lifts', 'Flinging dumbbells overhead with momentum', 'Swinging hips or torso'],
+    unjudgedDisclosure: 'Tracks both arms simultaneously from front view.',
     demoNote: 'Front view shoulder raise guide',
     presets: () => [
       { id: 'good', label: 'Sim Good Rep', description: 'Clean raise.', durationMs: 2500, frameAt: (t) => buildOhpPose({ progress: repWave(t), heightRatio: 0.9 }) },

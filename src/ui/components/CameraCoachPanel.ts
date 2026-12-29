@@ -15,6 +15,7 @@ import type {
 export interface CameraSetCompletion {
   validReps: number;
   rejectedReps: number;
+  setsCompleted?: number;
   loggedVia: 'camera' | 'manual';
   goodForm: boolean;
   lastFaultCode?: string;
@@ -25,6 +26,10 @@ export interface CameraCoachPanelOptions {
   exerciseId: CameraExerciseId;
   exerciseTitle?: string;
   targetRepsLabel: string;
+  totalSets?: number;
+  targetRepsPerSet?: number;
+  targetMode?: 'reps' | 'time';
+  restBetweenSetsSec?: number;
   voiceCoach: VoiceCoach;
   debugDefault: boolean;
   guideDefault: boolean;
@@ -135,11 +140,18 @@ function resolveExerciseGuidance(
   };
 }
 
+interface CompletedSetRecord {
+  setNumber: number;
+  validReps: number;
+  rejectedReps: number;
+  lastFaultCode?: string;
+}
+
 /**
- * Two-step live AI Camera Coach:
+ * Two-step live AI Camera Coach with Pro Multi-Set Tracking & Auto-Reset:
  * 1) Photorealistic animated demonstration + strict form checkpoints first.
- * 2) Live on-device camera tracking with real-time joint overlay, strict fault rejection,
- *    Indonesian/English voice correction, and manual fallback (zero debug simulator or stickmen).
+ * 2) Live on-device camera tracking with automatic per-set completion, inter-set rest countdown,
+ *    automatic analyzer reset back to 0 for the next set, and Indonesian/English voice correction.
  */
 export class CameraCoachPanel {
   private readonly opts: CameraCoachPanelOptions;
@@ -157,11 +169,27 @@ export class CameraCoachPanel {
   private videoHeight = 480;
   private disposed = false;
 
+  // Multi-set state & auto-reset engine
+  private readonly totalSets: number;
+  private readonly targetRepsPerSet: number;
+  private readonly targetMode: 'reps' | 'time';
+  private readonly restBetweenSetsSec: number;
+  private currentSet = 1;
+  private completedSets: CompletedSetRecord[] = [];
+  private inSetRest = false;
+  private setRestRemainingSec = 0;
+  private setRestTimer: number | null = null;
+  private finishingExercise = false;
+
   constructor(opts: CameraCoachPanelOptions) {
     this.opts = opts;
     this.spec = getCameraExerciseSpec(opts.exerciseId);
     this.analyzer = this.spec.createAnalyzer();
     this.guideEnabled = opts.guideDefault;
+    this.totalSets = Math.max(1, Math.round(opts.totalSets ?? 1));
+    this.targetRepsPerSet = Math.max(0, Math.round(opts.targetRepsPerSet ?? 0));
+    this.targetMode = opts.targetMode ?? 'reps';
+    this.restBetweenSetsSec = Math.max(10, Math.round(opts.restBetweenSetsSec ?? 35));
     this.render();
   }
 
@@ -169,6 +197,18 @@ export class CameraCoachPanel {
     if (this.demoRaf !== null) {
       cancelAnimationFrame(this.demoRaf);
       this.demoRaf = null;
+    }
+    this.clearSetRestTimer();
+    if (this.elapsedTimer !== null) {
+      window.clearInterval(this.elapsedTimer);
+      this.elapsedTimer = null;
+    }
+  }
+
+  private clearSetRestTimer(): void {
+    if (this.setRestTimer !== null) {
+      window.clearInterval(this.setRestTimer);
+      this.setRestTimer = null;
     }
   }
 
@@ -204,15 +244,19 @@ export class CameraCoachPanel {
         <div class="panel stack-sm">
           <div class="row-between">
             <div>
-              <div class="kicker">${isId ? 'Panduan Gerakan' : 'Form Guide'} • ${escapeHtml(g.stageLabel)}</div>
+              <div class="kicker">${isId ? 'Panduan Gerakan' : 'Form Guide'} &bull; ${escapeHtml(g.stageLabel)}</div>
               <h2>${escapeHtml(displayName)}</h2>
             </div>
-            <div class="muted small tabular">Target: ${escapeHtml(this.opts.targetRepsLabel)}</div>
+            <div class="muted small tabular">${
+              this.totalSets > 1
+                ? `${this.totalSets} Set × ${this.targetRepsPerSet} ${this.targetMode === 'time' ? (isId ? 'dtk' : 's') : 'rep'}`
+                : `Target: ${escapeHtml(this.opts.targetRepsLabel)}`
+            }</div>
           </div>
           <p class="small muted">${
             isId
-              ? 'Perhatikan contoh gerakan sebelum mulai. AI hanya menghitung repetisi yang penuh dan benar, lalu langsung memberi koreksi suara jika postur salah.'
-              : 'Watch one clean rep first. AI counts only full-range valid reps and gives immediate voice corrections for posture faults.'
+              ? 'Perhatikan contoh gerakan sebelum mulai. AI menghitung repetisi per set secara otomatis, lalu mereset hitungan ke 0 untuk set berikutnya.'
+              : 'Watch one clean rep first. AI automatically tracks each set and resets the counter to 0 for your next set.'
           }</p>
 
           <div class="demo-canvas-wrap">
@@ -282,6 +326,10 @@ export class CameraCoachPanel {
       this.latestAnalysis = null;
       this.latestLandmarks = null;
       this.cameraError = null;
+      this.currentSet = 1;
+      this.completedSets = [];
+      this.inSetRest = false;
+      this.finishingExercise = false;
       this.mode = 'active';
       this.opts.voiceCoach.unlock();
       this.opts.voiceCoach.resetCooldowns();
@@ -303,9 +351,10 @@ export class CameraCoachPanel {
     const s = this.spec;
     const isId = getLang() === 'id';
     const displayName = this.opts.exerciseTitle ?? s.name;
+    const defaultTotal = this.targetRepsPerSet > 0 ? this.targetRepsPerSet * this.totalSets : 12;
     this.opts.container.innerHTML = `
       <div class="panel stack-sm">
-        <div class="kicker">${isId ? 'Catat Manual' : 'Manual Fallback'} • ${escapeHtml(displayName)}</div>
+        <div class="kicker">${isId ? 'Catat Manual' : 'Manual Fallback'} &bull; ${escapeHtml(displayName)}</div>
         <h2>${isId ? 'Catat Set Secara Manual' : 'Log Set Manually'}</h2>
         <p class="small muted">${
           isId
@@ -314,8 +363,8 @@ export class CameraCoachPanel {
         }</p>
         <div class="grid-2">
           <div class="field">
-            <label for="manual-reps">${isId ? 'Repetisi / detik benar' : 'Completed clean reps'} (${escapeHtml(this.opts.targetRepsLabel)})</label>
-            <input id="manual-reps" class="input tabular" type="number" min="0" max="200" value="10" />
+            <label for="manual-reps">${isId ? 'Total repetisi / detik benar' : 'Total completed clean reps'} (${escapeHtml(this.opts.targetRepsLabel)})</label>
+            <input id="manual-reps" class="input tabular" type="number" min="0" max="400" value="${defaultTotal}" />
           </div>
           <div class="field">
             <label for="manual-form">${isId ? 'Kualitas postur' : 'Self-checked form quality'}</label>
@@ -341,6 +390,7 @@ export class CameraCoachPanel {
       this.opts.onCompleteSet({
         validReps: Math.max(0, Math.round(repsVal)),
         rejectedReps: 0,
+        setsCompleted: this.totalSets,
         loggedVia: 'manual',
         goodForm,
       });
@@ -352,77 +402,332 @@ export class CameraCoachPanel {
     });
   }
 
+  private renderSetTrackerHtml(): string {
+    const isId = getLang() === 'id';
+    const dots = Array.from({ length: this.totalSets }, (_, idx) => {
+      const setNo = idx + 1;
+      const done = this.completedSets.some((s) => s.setNumber === setNo);
+      const active = !done && setNo === this.currentSet;
+      return `<span class="set-seg ${done ? 'is-done' : active ? 'is-active' : ''}" aria-label="Set ${setNo}"></span>`;
+    }).join('');
+
+    const historyChips =
+      this.completedSets.length > 0
+        ? `<div class="set-history-chips">${this.completedSets
+            .map(
+              (s) =>
+                `<span class="set-chip tabular">Set ${s.setNumber}: ${s.validReps} ${this.targetMode === 'time' ? (isId ? 'dtk' : 's') : 'rep'}</span>`,
+            )
+            .join('')}</div>`
+        : '';
+
+    return `
+      <div class="set-tracker-bar">
+        <div class="row-between">
+          <span class="set-tracker-title tabular">${isId ? `SET ${this.currentSet} DARI ${this.totalSets}` : `SET ${this.currentSet} OF ${this.totalSets}`}</span>
+          <span class="small muted tabular">${
+            this.targetRepsPerSet > 0
+              ? `${isId ? 'Target' : 'Target'}: ${this.targetRepsPerSet} ${this.targetMode === 'time' ? (isId ? 'dtk' : 's') : 'rep'}`
+              : escapeHtml(this.opts.targetRepsLabel)
+          }</span>
+        </div>
+        <div class="set-segs-row">${dots}</div>
+        ${historyChips}
+      </div>
+    `;
+  }
+
+  private updateSetTrackerUI(): void {
+    const isId = getLang() === 'id';
+    const host = this.opts.container.querySelector<HTMLElement>('#set-tracker-host');
+    if (host) host.innerHTML = this.renderSetTrackerHtml();
+
+    const btn = this.opts.container.querySelector<HTMLButtonElement>('#btn-finish-set');
+    if (btn) {
+      btn.textContent =
+        this.currentSet < this.totalSets
+          ? isId
+            ? `Selesai Set ${this.currentSet} → Istirahat`
+            : `Finish Set ${this.currentSet} → Rest`
+          : isId
+            ? 'Simpan & Selesai'
+            : 'Save & Finish';
+    }
+  }
+
+  private completeCurrentSet(autoTriggered: boolean): void {
+    if (this.inSetRest || this.finishingExercise) return;
+    const isId = getLang() === 'id';
+    const valid = this.latestAnalysis?.validReps ?? 0;
+    const rejected = this.latestAnalysis?.rejectedReps ?? 0;
+    const lastFault = this.latestAnalysis?.lastRepEvent?.fault?.code;
+
+    this.completedSets.push({
+      setNumber: this.currentSet,
+      validReps: valid,
+      rejectedReps: rejected,
+      ...(lastFault ? { lastFaultCode: lastFault } : {}),
+    });
+
+    // If more sets remain, launch inline inter-set rest & auto-reset analyzer to 0!
+    if (this.currentSet < this.totalSets) {
+      this.inSetRest = true;
+      this.setRestRemainingSec = this.restBetweenSetsSec;
+      this.updateSetTrackerUI();
+
+      this.opts.voiceCoach.speakImmediate(
+        isId
+          ? `Set ${this.currentSet} selesai! Istirahat ${this.restBetweenSetsSec} detik sebelum set ${this.currentSet + 1}.`
+          : `Set ${this.currentSet} complete! Rest ${this.restBetweenSetsSec} seconds before set ${this.currentSet + 1}.`,
+      );
+      this.showSetRestOverlay();
+      return;
+    }
+
+    // All sets complete — finalize exercise cleanly!
+    this.finishingExercise = true;
+    this.updateSetTrackerUI();
+    const totalValid = this.completedSets.reduce((sum, s) => sum + s.validReps, 0);
+    const totalRejected = this.completedSets.reduce((sum, s) => sum + s.rejectedReps, 0);
+    const finalFault = [...this.completedSets].reverse().find((s) => s.lastFaultCode)?.lastFaultCode;
+
+    if (autoTriggered) {
+      this.opts.voiceCoach.speakImmediate(
+        isId ? 'Semua set selesai! Kerja bagus.' : 'All sets complete! Great work.',
+      );
+      window.setTimeout(() => {
+        if (this.disposed) return;
+        this.opts.onCompleteSet({
+          validReps: totalValid,
+          rejectedReps: totalRejected,
+          setsCompleted: this.completedSets.length,
+          loggedVia: 'camera',
+          goodForm: totalRejected === 0 && totalValid > 0,
+          ...(finalFault ? { lastFaultCode: finalFault } : {}),
+        });
+      }, 1100);
+    } else {
+      this.opts.onCompleteSet({
+        validReps: totalValid,
+        rejectedReps: totalRejected,
+        setsCompleted: this.completedSets.length,
+        loggedVia: 'camera',
+        goodForm: totalRejected === 0 && totalValid > 0,
+        ...(finalFault ? { lastFaultCode: finalFault } : {}),
+      });
+    }
+  }
+
+  private showSetRestOverlay(): void {
+    const isId = getLang() === 'id';
+    const overlay = this.opts.container.querySelector<HTMLElement>('#set-rest-overlay');
+    const nextSetNum = this.currentSet + 1;
+    const lastRec = this.completedSets[this.completedSets.length - 1];
+    if (!overlay) {
+      this.advanceToNextSet();
+      return;
+    }
+
+    const paintRest = () => {
+      overlay.style.display = 'flex';
+      overlay.innerHTML = `
+        <div class="set-rest-card stack-sm">
+          <div class="kicker">${isId ? `SET ${this.currentSet} SELESAI` : `SET ${this.currentSet} COMPLETE`}</div>
+          <div class="set-rest-num tabular">${this.setRestRemainingSec}s</div>
+          <div class="small muted">${
+            isId
+              ? `Tercatat ${lastRec?.validReps ?? 0} ${this.targetMode === 'time' ? 'detik' : 'rep'} benar. Hitungan otomatis direset ke 0 untuk Set ${nextSetNum}.`
+              : `Logged ${lastRec?.validReps ?? 0} clean ${this.targetMode === 'time' ? 'sec' : 'reps'}. Counter auto-resets to 0 for Set ${nextSetNum}.`
+          }</div>
+          <div class="row" style="justify-content:center;margin-top:4px">
+            <button id="btn-set-rest-plus" type="button" class="btn btn-sm btn-pill">+15s</button>
+            <button id="btn-set-rest-skip" type="button" class="btn btn-primary btn-sm btn-pill">${isId ? `Mulai Set ${nextSetNum}` : `Start Set ${nextSetNum}`}</button>
+          </div>
+        </div>
+      `;
+      overlay.querySelector('#btn-set-rest-plus')?.addEventListener('click', () => {
+        this.setRestRemainingSec += 15;
+        paintRest();
+      });
+      overlay.querySelector('#btn-set-rest-skip')?.addEventListener('click', () => {
+        this.advanceToNextSet();
+      });
+    };
+
+    paintRest();
+    this.clearSetRestTimer();
+    this.setRestTimer = window.setInterval(() => {
+      if (this.disposed || !this.inSetRest) {
+        this.clearSetRestTimer();
+        return;
+      }
+      this.setRestRemainingSec -= 1;
+      if (this.setRestRemainingSec === 3 || this.setRestRemainingSec === 2 || this.setRestRemainingSec === 1) {
+        this.opts.voiceCoach.speakImmediate(String(this.setRestRemainingSec));
+      }
+      if (this.setRestRemainingSec <= 0) {
+        this.advanceToNextSet();
+      } else {
+        const numEl = overlay.querySelector<HTMLElement>('.set-rest-num');
+        if (numEl) numEl.textContent = `${this.setRestRemainingSec}s`;
+      }
+    }, 1000);
+  }
+
+  private advanceToNextSet(): void {
+    const isId = getLang() === 'id';
+    this.clearSetRestTimer();
+    this.inSetRest = false;
+    this.currentSet = Math.min(this.totalSets, this.currentSet + 1);
+
+    // AUTOMATICALLY RESET ANALYZER & REP COUNTER TO 0 FOR THE NEW SET!
+    this.analyzer.reset();
+    this.latestAnalysis = null;
+    this.opts.voiceCoach.resetCooldowns();
+
+    const overlay = this.opts.container.querySelector<HTMLElement>('#set-rest-overlay');
+    if (overlay) overlay.style.display = 'none';
+
+    this.updateSetTrackerUI();
+    this.updateReadoutDOM(null);
+    this.opts.voiceCoach.speakImmediate(
+      isId ? `Mulai set ${this.currentSet}!` : `Begin set ${this.currentSet}!`,
+    );
+  }
+
+  // Real-time velocity waveform ring buffer (Board 2 bottom-left)
+  private velocityHistory: number[] = [];
+  private prevPrimaryAngle: number | null = null;
+  private prevAngleTsMs: number | null = null;
+  private elapsedStartMs = 0;
+  private elapsedTimer: number | null = null;
+
   private renderActivePhase(): void {
     const s = this.spec;
     const lang = getLang();
     const isId = lang === 'id';
     const displayName = this.opts.exerciseTitle ?? s.name;
     const g = resolveExerciseGuidance(displayName, s, lang);
+    this.velocityHistory = [];
+    this.prevPrimaryAngle = null;
+    this.prevAngleTsMs = null;
+    this.elapsedStartMs = Date.now();
+    if (this.elapsedTimer !== null) window.clearInterval(this.elapsedTimer);
 
     this.opts.container.innerHTML = `
       <div class="stack">
-        <div class="stack-sm">
-          <div class="row-between">
-            <div class="kicker" style="margin:0">${escapeHtml(displayName)}</div>
+        <div class="fm-cam-topbar">
+          <div>
+            <div class="fm-cam-title">${escapeHtml(displayName)}</div>
             <div id="cam-status-line" class="small muted">${escapeHtml(this.cameraStatusText)}</div>
           </div>
-          <div class="scroll-strip">
-            <button id="btn-flip-cam" class="btn btn-sm">${isId ? 'Balik Kamera' : 'Flip Camera'}</button>
-            <button id="btn-toggle-guide" class="btn btn-sm ${this.guideEnabled ? 'btn-active' : ''}">${isId ? 'Panduan' : 'Guide'}: ${this.guideEnabled ? (isId ? 'Aktif' : 'On') : (isId ? 'Mati' : 'Off')}</button>
-            <button id="btn-toggle-voice" class="btn btn-sm ${this.opts.voiceCoach.isEnabled() ? 'btn-active' : ''}">${isId ? 'Suara AI' : 'Voice'}: ${this.opts.voiceCoach.isEnabled() ? (isId ? 'Aktif' : 'On') : (isId ? 'Mati' : 'Off')}</button>
-            <button id="btn-toggle-demo" class="btn btn-sm">${isId ? 'Lihat Contoh' : 'Watch Demo'}</button>
-          </div>
+          <span class="fm-live-pill"><span class="fm-live-dot"></span>LIVE</span>
         </div>
 
+        <div class="row" style="gap:6px">
+          <button id="btn-flip-cam" class="btn btn-sm">${isId ? 'Balik Kamera' : 'Flip Camera'}</button>
+          <button id="btn-toggle-guide" class="btn btn-sm ${this.guideEnabled ? 'btn-active' : ''}">${isId ? 'Panduan' : 'Guide'}: ${this.guideEnabled ? (isId ? 'Aktif' : 'On') : (isId ? 'Mati' : 'Off')}</button>
+          <button id="btn-toggle-voice" class="btn btn-sm ${this.opts.voiceCoach.isEnabled() ? 'btn-active' : ''}">${isId ? 'Suara AI' : 'Voice'}: ${this.opts.voiceCoach.isEnabled() ? (isId ? 'Aktif' : 'On') : (isId ? 'Mati' : 'Off')}</button>
+          <button id="btn-toggle-demo" class="btn btn-sm">${isId ? 'Contoh' : 'Demo'}</button>
+        </div>
+
+        <div id="set-tracker-host">${this.renderSetTrackerHtml()}</div>
         <div id="cam-error-box" class="panel-alt small" style="display:none"></div>
 
         <div class="coach-stage">
           <div class="stack-sm">
-            <div class="camera-viewport">
+            <div class="camera-viewport fm-cam-viewport">
               <video id="coach-video" class="camera-video mirrored" playsinline muted autoplay></video>
               <canvas id="coach-overlay" class="camera-overlay" width="480" height="640"></canvas>
-              <div id="guide-pip-wrap" class="guide-pip" style="${this.guideEnabled ? '' : 'display:none'}">
-                <canvas id="guide-pip-canvas" width="126" height="142"></canvas>
+
+              <!-- Floating Form Badges (Top-Left, Screen 2) -->
+              <div id="fm-hud-badges" class="fm-hud-badges">
+                <span id="fm-badge-posture" class="fm-hud-pill is-ok">${isId ? 'Postur Siap' : 'Form Ready'}</span>
               </div>
+
+              <!-- Floating Joint Angles Telemetry Glass Card (Top-Right, Screen 2) -->
+              <div class="fm-hud-angles">
+                <div class="fm-hud-angles-title">${isId ? 'Sudut Sendi' : 'Joint Angles'}</div>
+                <div id="fm-angles-rows" class="fm-hud-angles-rows tabular">
+                  <div><span>${isId ? 'Utama' : 'Primary'}</span><strong>--°</strong></div>
+                </div>
+              </div>
+
+              <div id="guide-pip-wrap" class="guide-pip" style="${this.guideEnabled ? '' : 'display:none'}">
+                <canvas id="guide-pip-canvas" width="120" height="136"></canvas>
+              </div>
+              <div id="set-rest-overlay" class="set-rest-overlay" style="display:none"></div>
+            </div>
+
+            <!-- Screen 2 AI Coaching Card + Elapsed / Action Bar -->
+            <div id="rep-readout-card" class="fm-ai-coach-card">
+              <div class="fm-ai-orb">AI</div>
+              <div class="fm-ai-copy">
+                <div id="cue-banner" class="fm-ai-banner">${isId ? `SET ${this.currentSet} SIAP` : `SET ${this.currentSet} READY`}</div>
+                <div id="cue-sub" class="fm-ai-sub">${isId ? 'Posisikan tubuh di kamera untuk mulai menghitung.' : 'Position your body in frame to begin counting.'}</div>
+              </div>
+            </div>
+
+            <div class="fm-cam-bottom-hud">
+              <div class="fm-cam-timer tabular"><span class="fm-live-dot"></span><span id="fm-elapsed-txt">00:00</span></div>
+              <button id="btn-finish-set" class="fm-lime-btn fm-finish-pill" type="button">${
+                this.currentSet < this.totalSets
+                  ? isId
+                    ? `Selesai Set ${this.currentSet}`
+                    : `Finish Set ${this.currentSet}`
+                  : isId
+                    ? 'Simpan & Selesai'
+                    : 'Save & Finish'
+              }</button>
+              <div class="fm-cam-rep-stat tabular">
+                <strong id="rep-count-num">0</strong><span>${this.targetRepsPerSet > 0 ? `/${this.targetRepsPerSet}` : ''}</span>
+                <div class="small muted" id="rep-target-line">Set ${this.currentSet}/${this.totalSets}</div>
+              </div>
+            </div>
+
+            <div class="row" style="justify-content:space-between">
+              <span id="rejected-count-txt" class="small muted">${isId ? 'Kesalahan tidak dihitung' : 'Uncounted faults'}: 0</span>
+              <span id="phase-label-txt" class="small muted">${isId ? 'FASE: PERSIAPAN' : 'PHASE: SETUP'}</span>
             </div>
 
             <div class="row">
-              <button id="btn-finish-set" class="btn btn-primary" style="flex:1">${isId ? 'Simpan Set' : 'Save Set'}</button>
-              <button id="btn-switch-manual" class="btn">${isId ? 'Catat Manual' : 'Log Manually'}</button>
+              <button id="btn-reset-current-set" class="btn btn-sm" style="flex:1">${isId ? 'Reset Set ke 0' : 'Reset Set to 0'}</button>
+              <button id="btn-switch-manual" class="btn btn-sm" style="flex:1">${isId ? 'Catat Manual' : 'Manual Log'}</button>
             </div>
           </div>
 
+          <!-- Real-Time Joint Velocity Waveform Graph (Board 2 Bottom-Left) -->
           <div class="stack-sm coach-readout-col">
-            <div id="rep-readout-card" class="rep-readout-card">
-              <div class="rep-hud-top">
-                <div class="rep-count-box">
-                  <div class="kicker" style="margin:0">${isId ? 'REP' : 'REPS'}</div>
-                  <div id="rep-count-num" class="rep-big-number">0</div>
-                  <div id="rep-leg-line" class="small muted tabular"></div>
-                </div>
-                <div class="rep-cue-box">
-                  <div id="rep-target-line" class="rep-target-line">Target: ${escapeHtml(this.opts.targetRepsLabel)}</div>
-                  <div id="cue-banner" class="cue-banner">${isId ? 'SIAP' : 'STAND BY'}</div>
-                  <div id="cue-sub" class="cue-sub">${isId ? 'Menyiapkan kamera AI Postur...' : 'Initializing AI Posture camera...'}</div>
-                </div>
-              </div>
-              <div class="rejected-strip">
-                <span id="rejected-count-txt">${isId ? 'Kesalahan tidak dihitung' : 'Uncounted faults'}: 0</span>
-                <span id="phase-label-txt">${isId ? 'FASE: PERSIAPAN' : 'PHASE: SETUP'}</span>
-              </div>
-            </div>
-
-            <div class="panel-alt stack-sm">
+            <div class="fm-glass-card stack-sm" style="padding:14px">
               <div class="row-between">
-                <span class="small"><strong>${isId ? 'Sudut' : 'Angle'}:</strong> <span id="primary-angle-txt" class="tabular">--</span></span>
-                <span class="small muted">${isId ? 'Sisi' : 'Side'}: <span id="detected-side-txt">--</span></span>
+                <div>
+                  <div class="kicker" style="margin:0">${isId ? 'Kecepatan Sendi (Real-Time)' : 'Joint Velocity Waveform'}</div>
+                  <div class="small muted" id="rep-leg-line">${isId ? 'Tempo eksentrik vs konsentrik' : 'Eccentric vs concentric tempo'}</div>
+                </div>
+                <span class="fm-chip-cyan tabular" id="primary-angle-txt">--°</span>
               </div>
-              <p class="small muted" style="margin:0">${escapeHtml(g.disclosure)}</p>
+              <canvas id="fm-velocity-canvas" width="320" height="86" style="width:100%;height:86px;border-radius:10px;background:rgba(6,12,20,0.65)"></canvas>
+              <div class="row-between small muted">
+                <span>${isId ? 'Sisi' : 'Side'}: <strong id="detected-side-txt">--</strong></span>
+                <span>${escapeHtml(g.disclosure)}</span>
+              </div>
             </div>
           </div>
         </div>
       </div>
     `;
+
+    this.elapsedTimer = window.setInterval(() => {
+      if (this.disposed || this.mode !== 'active') {
+        if (this.elapsedTimer !== null) window.clearInterval(this.elapsedTimer);
+        return;
+      }
+      const sec = Math.floor((Date.now() - this.elapsedStartMs) / 1000);
+      const mm = String(Math.floor(sec / 60)).padStart(2, '0');
+      const ss = String(sec % 60).padStart(2, '0');
+      const el = this.opts.container.querySelector('#fm-elapsed-txt');
+      if (el) el.textContent = `${mm}:${ss}`;
+    }, 1000);
 
     this.opts.container.querySelector('#btn-toggle-demo')?.addEventListener('click', () => {
       this.mode = 'demo';
@@ -465,17 +770,16 @@ export class CameraCoachPanel {
       this.render();
     });
 
+    this.opts.container.querySelector('#btn-reset-current-set')?.addEventListener('click', () => {
+      if (this.inSetRest) return;
+      this.analyzer.reset();
+      this.latestAnalysis = null;
+      this.velocityHistory = [];
+      this.updateReadoutDOM(null);
+    });
+
     this.opts.container.querySelector('#btn-finish-set')?.addEventListener('click', () => {
-      const valid = this.latestAnalysis?.validReps ?? 0;
-      const rejected = this.latestAnalysis?.rejectedReps ?? 0;
-      const lastFault = this.latestAnalysis?.lastRepEvent?.fault?.code;
-      this.opts.onCompleteSet({
-        validReps: valid,
-        rejectedReps: rejected,
-        loggedVia: 'camera',
-        goodForm: rejected === 0 && valid > 0,
-        ...(lastFault ? { lastFaultCode: lastFault } : {}),
-      });
+      this.completeCurrentSet(false);
     });
 
     this.startGuidePipLoop();
@@ -498,7 +802,7 @@ export class CameraCoachPanel {
             this.cameraStatusText = isId ? 'AI Postur Aktif' : 'AI Posture Live';
             this.cameraError = null;
           } else if (state.status === 'error') {
-            this.cameraStatusText = isId ? 'Kamera tidak tersedia — gunakan Catat Manual' : 'Camera unavailable — use Manual Log';
+            this.cameraStatusText = isId ? 'Kamera tidak tersedia — gunakan Manual' : 'Camera unavailable — use Manual';
             this.cameraError = state.errorMessage;
           }
           if (statusEl) statusEl.textContent = this.cameraStatusText;
@@ -512,7 +816,7 @@ export class CameraCoachPanel {
           }
         },
         onLandmarks: (landmarks, worldLandmarks, timestampMs, width, height) => {
-          if (this.disposed || this.mode !== 'active') return;
+          if (this.disposed || this.mode !== 'active' || this.inSetRest || this.finishingExercise) return;
           this.videoWidth = width;
           this.videoHeight = height;
           this.latestLandmarks = landmarks;
@@ -524,8 +828,10 @@ export class CameraCoachPanel {
             worldLandmarks,
           );
           this.latestAnalysis = analysis;
+          this.recordVelocity(analysis.primaryAngleDeg, timestampMs);
           this.updateReadoutDOM(analysis);
           this.paintOverlay();
+          this.paintVelocityWave();
           if (analysis.voiceCue) {
             this.opts.voiceCoach.announce(analysis.voiceCue, Date.now());
           } else if (analysis.activeFaults.length > 0) {
@@ -539,9 +845,58 @@ export class CameraCoachPanel {
               Date.now(),
             );
           }
+
+          if (this.targetRepsPerSet > 0 && analysis.validReps >= this.targetRepsPerSet) {
+            this.completeCurrentSet(true);
+          }
         },
       });
     }
+  }
+
+  private recordVelocity(angleDeg: number, tsMs: number): void {
+    if (this.prevPrimaryAngle !== null && this.prevAngleTsMs !== null) {
+      const dtSec = Math.max(0.016, (tsMs - this.prevAngleTsMs) / 1000);
+      const vel = Math.max(-220, Math.min(220, (angleDeg - this.prevPrimaryAngle) / dtSec));
+      this.velocityHistory.push(vel);
+      if (this.velocityHistory.length > 60) this.velocityHistory.shift();
+    }
+    this.prevPrimaryAngle = angleDeg;
+    this.prevAngleTsMs = tsMs;
+  }
+
+  private paintVelocityWave(): void {
+    const canvas = this.opts.container.querySelector<HTMLCanvasElement>('#fm-velocity-canvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    // Subtle zero-line grid
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, h / 2);
+    ctx.lineTo(w, h / 2);
+    ctx.stroke();
+
+    if (this.velocityHistory.length < 2) return;
+    const grad = ctx.createLinearGradient(0, 0, w, 0);
+    grad.addColorStop(0, '#06B6D4');
+    grad.addColorStop(0.55, '#22C55E');
+    grad.addColorStop(1, '#A3E635');
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    this.velocityHistory.forEach((v, idx) => {
+      const x = (idx / Math.max(1, this.velocityHistory.length - 1)) * w;
+      const y = h / 2 - (v / 220) * (h * 0.42);
+      if (idx === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
   }
 
   private startGuidePipLoop(): void {
@@ -566,6 +921,7 @@ export class CameraCoachPanel {
     const isId = getLang() === 'id';
     const numEl = this.opts.container.querySelector('#rep-count-num');
     const cardEl = this.opts.container.querySelector('#rep-readout-card');
+    const targetEl = this.opts.container.querySelector('#rep-target-line');
     const cueEl = this.opts.container.querySelector('#cue-banner');
     const subEl = this.opts.container.querySelector('#cue-sub');
     const rejEl = this.opts.container.querySelector('#rejected-count-txt');
@@ -573,10 +929,16 @@ export class CameraCoachPanel {
     const angEl = this.opts.container.querySelector('#primary-angle-txt');
     const sideEl = this.opts.container.querySelector('#detected-side-txt');
     const legEl = this.opts.container.querySelector('#rep-leg-line');
+    const anglesBox = this.opts.container.querySelector('#fm-angles-rows');
+    const badgeEl = this.opts.container.querySelector('#fm-badge-posture');
+
+    if (targetEl) {
+      targetEl.textContent = `Set ${this.currentSet}/${this.totalSets}`;
+    }
 
     if (!a) {
       if (numEl) numEl.textContent = '0';
-      if (cueEl) cueEl.textContent = isId ? 'SIAP' : 'STAND BY';
+      if (cueEl) cueEl.textContent = isId ? `SET ${this.currentSet} SIAP` : `SET ${this.currentSet} READY`;
       if (subEl) subEl.textContent = isId ? 'Masuk seluruh tubuh ke kamera' : 'Step fully into camera view';
       if (rejEl) rejEl.textContent = isId ? 'Kesalahan tidak dihitung: 0' : 'Uncounted faults: 0';
       if (phaseEl) phaseEl.textContent = isId ? 'FASE: PERSIAPAN' : 'PHASE: SETUP';
@@ -585,11 +947,8 @@ export class CameraCoachPanel {
     }
 
     if (numEl) numEl.textContent = String(a.validReps);
-    if (legEl) {
-      legEl.textContent =
-        a.leftReps !== undefined && a.rightReps !== undefined
-          ? `${isId ? 'Kiri' : 'Left'}: ${a.leftReps}  |  ${isId ? 'Kanan' : 'Right'}: ${a.rightReps}`
-          : '';
+    if (legEl && a.leftReps !== undefined && a.rightReps !== undefined) {
+      legEl.textContent = `${isId ? 'Kiri' : 'Left'}: ${a.leftReps} | ${isId ? 'Kanan' : 'Right'}: ${a.rightReps}`;
     }
     if (cueEl) cueEl.textContent = translateBanner(a.cueBanner);
     if (subEl) subEl.textContent = a.subCue;
@@ -602,9 +961,26 @@ export class CameraCoachPanel {
     if (angEl) angEl.textContent = `${a.primaryAngleLabel} ${Math.round(a.primaryAngleDeg)}°`;
     if (sideEl) sideEl.textContent = a.detectedSide.toUpperCase();
 
+    if (anglesBox) {
+      const entries = Object.entries(a.angles).slice(0, 3);
+      anglesBox.innerHTML =
+        entries.length > 0
+          ? entries
+              .map(([k, v]) => `<div><span>${escapeHtml(k)}</span><strong>${Math.round(v)}°</strong></div>`)
+              .join('')
+          : `<div><span>${escapeHtml(a.primaryAngleLabel)}</span><strong>${Math.round(a.primaryAngleDeg)}°</strong></div>`;
+    }
+
     const isFault =
       a.activeFaults.length > 0 || a.cueBanner.startsWith('NOT COUNTED');
     if (cardEl) cardEl.classList.toggle('state-fault', isFault);
+    if (badgeEl) {
+      badgeEl.classList.toggle('is-fault', isFault);
+      badgeEl.classList.toggle('is-ok', !isFault);
+      badgeEl.textContent = isFault
+        ? isId ? 'Perbaiki Postur' : 'Fix Form'
+        : isId ? 'Postur Bagus' : 'Good Form';
+    }
   }
 
   private paintOverlay(): void {

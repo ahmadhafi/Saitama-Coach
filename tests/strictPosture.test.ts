@@ -119,4 +119,100 @@ describe('Strict AI Posture Analyzers', () => {
     expect(last.validReps).toBe(0);
     expect(last.activeFaults[0]?.code).toBe('GET_ON_FLOOR');
   });
+
+  it('Dumbbell Bicep Curl accurately counts front-view curls and resets cleanly to 0 for next set', () => {
+    const analyzer = getCameraExerciseSpec('curl').createAnalyzer();
+    let t = 0;
+
+    const makeCurlPose = (leftFlex: number, rightFlex: number): NormalizedLandmark[] => {
+      const lms = makeStandingFrontPose({ armRaise: 0, legSpread: 0 });
+      // Position elbows right next to torso
+      lms[LM.LEFT_ELBOW] = { x: 0.41, y: 0.45, z: 0, visibility: 0.98 };
+      lms[LM.RIGHT_ELBOW] = { x: 0.59, y: 0.45, z: 0, visibility: 0.98 };
+      // Wrist travels from extended down (angle ~168°) to curled up (angle ~45°)
+      const setWrist = (idx: number, ex: number, ey: number, flex: number) => {
+        const ang = ((170 - flex * 128) * Math.PI) / 180;
+        const dx = Math.sin(ang) * 0.14;
+        const dy = -Math.cos(ang) * 0.14;
+        lms[idx] = { x: ex + (idx === LM.LEFT_WRIST ? -dx : dx), y: ey + dy, z: 0, visibility: 0.98 };
+      };
+      setWrist(LM.LEFT_WRIST, 0.41, 0.45, leftFlex);
+      setWrist(LM.RIGHT_WRIST, 0.59, 0.45, rightFlex);
+      return lms;
+    };
+
+    // Start extended
+    for (let i = 0; i < 6; i++) {
+      analyzer.update(makeCurlPose(0, 0), (t += 40), 640, 640);
+    }
+    // Curl right arm only (alternating dumbbell curl!)
+    for (let i = 0; i <= 10; i++) {
+      analyzer.update(makeCurlPose(0, i / 10), (t += 45), 640, 640);
+    }
+    let last = analyzer.update(makeCurlPose(0, 1), (t += 45), 640, 640);
+    for (let i = 10; i >= 0; i--) {
+      last = analyzer.update(makeCurlPose(0, i / 10), (t += 45), 640, 640);
+    }
+    expect(last.validReps).toBe(1);
+
+    // Simulate multi-set transition -> reset() clears counter back to 0!
+    analyzer.reset();
+    const afterReset = analyzer.update(makeCurlPose(0, 0), (t += 50), 640, 640);
+    expect(afterReset.validReps).toBe(0);
+    expect(afterReset.rejectedReps).toBe(0);
+  });
+
+  it('Dumbbell Overhead Press tracks cleanly in portrait upper-body framing even when knees are off-screen', () => {
+    const analyzer = getCameraExerciseSpec('overhead_press').createAnalyzer();
+    let t = 0;
+
+    const makeOhpPose = (pressProgress: number): NormalizedLandmark[] => {
+      const lms = makeStandingFrontPose({ armRaise: 0, legSpread: 0 });
+      // Knees & ankles off-screen (low visibility, common on phone tripods!)
+      lms[LM.LEFT_KNEE] = { x: 0.45, y: 1.05, z: 0, visibility: 0.05 };
+      lms[LM.RIGHT_KNEE] = { x: 0.55, y: 1.05, z: 0, visibility: 0.05 };
+      lms[LM.LEFT_ANKLE] = { x: 0.45, y: 1.2, z: 0, visibility: 0.01 };
+      lms[LM.RIGHT_ANKLE] = { x: 0.55, y: 1.2, z: 0, visibility: 0.01 };
+
+      // Head & shoulders in upper-body portrait frame
+      lms[LM.NOSE] = { x: 0.5, y: 0.34, z: 0, visibility: 0.99 };
+      // Shoulder at (0.42, 0.45) / (0.58, 0.45), Hip at y = 0.72 -> torsoLen = 0.27
+      lms[LM.LEFT_SHOULDER] = { x: 0.42, y: 0.45, z: 0, visibility: 0.98 };
+      lms[LM.RIGHT_SHOULDER] = { x: 0.58, y: 0.45, z: 0, visibility: 0.98 };
+      lms[LM.LEFT_HIP] = { x: 0.44, y: 0.72, z: 0, visibility: 0.96 };
+      lms[LM.RIGHT_HIP] = { x: 0.56, y: 0.72, z: 0, visibility: 0.96 };
+
+      // Rack (progress=0): elbows bent (~75°), wrists at shoulder level
+      // Lockout (progress=1): shoulder -> elbow -> wrist collinear (~172°) overhead
+      const elbowY = 0.50 - pressProgress * 0.21; // 0.50 -> 0.29
+      const elbowXOff = 0.13 - pressProgress * 0.08; // 0.13 -> 0.05
+      const wristY = 0.39 - pressProgress * 0.26; // 0.39 -> 0.13
+      const wristXOff = 0.12 - pressProgress * 0.04; // 0.12 -> 0.08
+
+      lms[LM.LEFT_ELBOW] = { x: 0.42 - elbowXOff, y: elbowY, z: 0, visibility: 0.98 };
+      lms[LM.RIGHT_ELBOW] = { x: 0.58 + elbowXOff, y: elbowY, z: 0, visibility: 0.98 };
+      lms[LM.LEFT_WRIST] = { x: 0.42 - wristXOff, y: wristY, z: 0, visibility: 0.98 };
+      lms[LM.RIGHT_WRIST] = { x: 0.58 + wristXOff, y: wristY, z: 0, visibility: 0.98 };
+      return lms;
+    };
+
+    for (let i = 0; i < 12; i++) {
+      analyzer.update(makeOhpPose(0), (t += 60), 640, 640);
+    }
+    for (let i = 0; i <= 10; i++) {
+      analyzer.update(makeOhpPose(i / 10), (t += 60), 640, 640);
+    }
+    for (let i = 0; i < 3; i++) {
+      analyzer.update(makeOhpPose(1), (t += 60), 640, 640);
+    }
+    let last = analyzer.update(makeOhpPose(1), (t += 60), 640, 640);
+    for (let i = 10; i >= 0; i--) {
+      last = analyzer.update(makeOhpPose(i / 10), (t += 60), 640, 640);
+    }
+    for (let i = 0; i < 4; i++) {
+      last = analyzer.update(makeOhpPose(0), (t += 60), 640, 640);
+    }
+    expect(last.validReps).toBe(1);
+    expect(last.rejectedReps).toBe(0);
+  });
 });

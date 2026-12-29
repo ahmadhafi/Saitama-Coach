@@ -203,7 +203,7 @@ export function createDefaultProfile(): UserProfile {
     },
     maxDumbbellKg: 20,
     dumbbellIncrementKg: 1.25,
-    theme: 'light',
+    theme: 'dark',
     voiceEnabled: true,
     debugOverlayDefault: true,
     targetGuideDefault: true,

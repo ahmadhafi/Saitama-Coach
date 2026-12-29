@@ -943,13 +943,14 @@ export class ProgramDetailController {
           <button id="btn-quit-player" class="btn btn-sm btn-pill">${t('exit')}</button>
         </div>
         <div class="row-between">
-          <button id="btn-tempo-toggle" class="btn btn-sm btn-pill">🥁 Tempo 3-1-1: ${isId ? 'Mati' : 'Off'}</button>
+          <button id="btn-tempo-toggle" class="btn btn-sm btn-pill">Tempo 3-1-1: ${isId ? 'Mati' : 'Off'}</button>
           <span id="tempo-phase-pill" class="small muted tabular">${isId ? 'Ritme kontrol otot' : 'Controlled tempo'}</span>
         </div>
       </div>
     `;
 
     const camId = resolveCameraExerciseId(step);
+    const totalSets = step.sets ?? (step.section === 'Training' && mode === 'reps' ? 3 : 1);
     container.innerHTML = `<div class="stack">${header}<div id="player-cam-host"></div></div>`;
 
     const tempoBtn = container.querySelector<HTMLButtonElement>('#btn-tempo-toggle');
@@ -957,21 +958,21 @@ export class ProgramDetailController {
     tempoBtn?.addEventListener('click', () => {
       if (this.metronome.isRunning()) {
         this.metronome.stop();
-        tempoBtn.textContent = `🥁 Tempo 3-1-1: ${isId ? 'Mati' : 'Off'}`;
+        tempoBtn.textContent = `Tempo 3-1-1: ${isId ? 'Mati' : 'Off'}`;
         tempoBtn.classList.remove('btn-active');
         if (tempoPhaseEl) tempoPhaseEl.textContent = isId ? 'Ritme kontrol otot' : 'Controlled tempo';
       } else {
         this.metronome.setPattern('3-1-1');
-        tempoBtn.textContent = `🥁 Tempo 3-1-1: ${isId ? 'Aktif' : 'On'}`;
+        tempoBtn.textContent = `Tempo 3-1-1: ${isId ? 'Aktif' : 'On'}`;
         tempoBtn.classList.add('btn-active');
         this.metronome.start((phase) => {
           if (!tempoPhaseEl) return;
           tempoPhaseEl.textContent =
             phase === 'lower'
-              ? isId ? '▼ TURUN PERLAHAN (3s)' : '▼ LOWER SLOWLY (3s)'
+              ? isId ? 'TURUN PERLAHAN (3s)' : 'LOWER SLOWLY (3s)'
               : phase === 'pause'
-                ? isId ? '⏸ TAHAN (1s)' : '⏸ PAUSE (1s)'
-                : isId ? '▲ ANGKAT / DORONG (1s)' : '▲ DRIVE UP (1s)';
+                ? isId ? 'TAHAN (1s)' : 'PAUSE (1s)'
+                : isId ? 'ANGKAT / DORONG (1s)' : 'DRIVE UP (1s)';
         });
       }
     });
@@ -990,10 +991,14 @@ export class ProgramDetailController {
       container: host,
       exerciseId: camId,
       exerciseTitle: step.name,
+      totalSets,
+      targetRepsPerSet: val,
+      targetMode: mode,
+      restBetweenSetsSec: 35,
       targetRepsLabel:
         mode === 'time'
           ? `${val}s ${lang === 'id' ? 'tahan benar' : 'clean hold'}`
-          : `${val} ${lang === 'id' ? 'rep' : 'reps'}${step.sets && step.sets > 1 ? ` × ${step.sets}` : ''}`,
+          : `${val} ${lang === 'id' ? 'rep' : 'reps'}${totalSets > 1 ? ` × ${totalSets} set` : ''}`,
       voiceCoach: ctx.voiceCoach,
       debugDefault: ctx.profile.debugOverlayDefault,
       guideDefault: ctx.profile.targetGuideDefault,
@@ -1127,7 +1132,7 @@ export class ProgramDetailController {
         </div>
 
         ${challengeFooter}
-        <button id="btn-share-card" class="btn btn-full">📸 ${isId ? 'Buat & Bagikan Kartu Latihan (PNG)' : 'Create & Share Workout Card (PNG)'}</button>
+        <button id="btn-share-card" class="btn btn-full">${isId ? 'Buat & Bagikan Kartu Latihan (PNG)' : 'Create & Share Workout Card (PNG)'}</button>
         <div id="share-card-status" class="small muted" style="text-align:center"></div>
         <div class="row">
           <button id="btn-sum-report" class="hw-pill-cta" style="flex:1;height:46px">${t('view_report')}</button>

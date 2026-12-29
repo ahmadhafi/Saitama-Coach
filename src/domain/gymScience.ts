@@ -360,7 +360,7 @@ export function computeAchievementBadges(params: {
   return [
     {
       id: 'first_workout',
-      icon: '🔥',
+      icon: 'flame',
       titleId: 'Langkah Pertama',
       titleEn: 'First Session',
       descId: 'Selesaikan latihan pertama',
@@ -369,7 +369,7 @@ export function computeAchievementBadges(params: {
     },
     {
       id: 'streak_7',
-      icon: '⚡',
+      icon: 'bolt',
       titleId: 'Konsisten 7 Hari',
       titleEn: '7-Day Streak',
       descId: 'Capai streak 7 hari berturut-turut',
@@ -378,7 +378,7 @@ export function computeAchievementBadges(params: {
     },
     {
       id: 'ai_100',
-      icon: '🎯',
+      icon: 'target',
       titleId: '100 Rep AI Sempurna',
       titleEn: '100 Clean AI Reps',
       descId: 'Kumpulkan 100 repetisi tervalidasi AI',
@@ -387,7 +387,7 @@ export function computeAchievementBadges(params: {
     },
     {
       id: 'ai_sniper',
-      icon: '🧠',
+      icon: 'activity',
       titleId: 'Form Master 90%+',
       titleEn: '90%+ Form Master',
       descId: 'Akurasi postur AI minimal 90%',
@@ -396,7 +396,7 @@ export function computeAchievementBadges(params: {
     },
     {
       id: 'hydration_hero',
-      icon: '💧',
+      icon: 'droplet',
       titleId: 'Hidrasi Tercukupi',
       titleEn: 'Hydration Hero',
       descId: 'Capai 100% target air minum harian',
@@ -405,7 +405,7 @@ export function computeAchievementBadges(params: {
     },
     {
       id: 'protein_pro',
-      icon: '🥩',
+      icon: 'trophy',
       titleId: 'Target Protein Tercapai',
       titleEn: 'Protein Pro',
       descId: 'Penuhi target protein harian',
@@ -414,7 +414,7 @@ export function computeAchievementBadges(params: {
     },
     {
       id: 'custom_architect',
-      icon: '🛠️',
+      icon: 'sliders',
       titleId: 'Arsitek Latihan',
       titleEn: 'Plan Architect',
       descId: 'Buat minimal 1 latihan kustom sendiri',
@@ -423,7 +423,7 @@ export function computeAchievementBadges(params: {
     },
     {
       id: 'couple_synergy',
-      icon: '🤝',
+      icon: 'users',
       titleId: 'Target Pasangan Tuntas',
       titleEn: 'Couple Goal Crushed',
       descId: 'Selesaikan target mingguan berdua',

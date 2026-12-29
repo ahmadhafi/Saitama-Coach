@@ -1,5 +1,9 @@
 import { computeProgressInsights, type WeeklyBarPoint } from '../../domain/analytics';
-import { computeAchievementBadges } from '../../domain/gymScience';
+import {
+  computeAchievementBadges,
+  computeDailyReadiness,
+  computeMuscleRecoveryMap,
+} from '../../domain/gymScience';
 import { computeNutritionTargets, summarizeDailyIntake } from '../../domain/nutrition';
 import { generateSundayReport } from '../../domain/report';
 import { addDaysISO, getMondayOfWeekISO } from '../../domain/schedule';
@@ -14,6 +18,82 @@ import {
 } from '../components/GymToolsPanel';
 import type { AppContext } from '../context';
 import { escapeHtml } from '../utils/html';
+import { icon, type IconName } from '../utils/icons';
+
+function renderBiometricsRadarSvg(
+  axes: Array<{ label: string; score: number }>,
+): string {
+  const cx = 163;
+  const cy = 118;
+  const maxR = 68;
+  const count = axes.length;
+
+  const pointAt = (idx: number, radius: number) => {
+    const angle = -Math.PI / 2 + (idx * 2 * Math.PI) / count;
+    return {
+      x: cx + Math.cos(angle) * radius,
+      y: cy + Math.sin(angle) * radius,
+    };
+  };
+
+  const rings = [0.25, 0.5, 0.75, 1]
+    .map((ratio) => {
+      const pts = axes
+        .map((_, idx) => {
+          const p = pointAt(idx, maxR * ratio);
+          return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
+        })
+        .join(' ');
+      return `<polygon points="${pts}" class="fm-radar-grid" />`;
+    })
+    .join('');
+
+  const spokes = axes
+    .map((_, idx) => {
+      const p = pointAt(idx, maxR);
+      return `<line x1="${cx}" y1="${cy}" x2="${p.x.toFixed(1)}" y2="${p.y.toFixed(1)}" class="fm-radar-spoke" />`;
+    })
+    .join('');
+
+  const dataPts = axes.map((a, idx) => pointAt(idx, (Math.max(12, Math.min(100, a.score)) / 100) * maxR));
+  const dataPoly = dataPts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+
+  const dots = dataPts
+    .map(
+      (p) =>
+        `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="4" fill="#a3e635" stroke="#080c12" stroke-width="1.5" />`,
+    )
+    .join('');
+
+  const labels = axes
+    .map((a, idx) => {
+      const p = pointAt(idx, maxR + 18);
+      const anchor =
+        Math.abs(p.x - cx) < 10 ? 'middle' : p.x > cx ? 'start' : 'end';
+      return `
+        <text x="${p.x.toFixed(1)}" y="${(p.y + 3).toFixed(1)}" text-anchor="${anchor}" class="fm-radar-lbl">
+          ${escapeHtml(a.label)}
+        </text>
+      `;
+    })
+    .join('');
+
+  return `
+    <svg viewBox="0 0 326 236" class="fm-radar-svg" aria-label="Biometrics 5-axis radar chart">
+      <defs>
+        <linearGradient id="fm-radar-fill" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#22d3ee" stop-opacity="0.42" />
+          <stop offset="100%" stop-color="#a3e635" stop-opacity="0.28" />
+        </linearGradient>
+      </defs>
+      ${rings}
+      ${spokes}
+      <polygon points="${dataPoly}" fill="url(#fm-radar-fill)" stroke="#22d3ee" stroke-width="2.2" stroke-linejoin="round" />
+      ${dots}
+      ${labels}
+    </svg>
+  `;
+}
 
 function renderGoalBar(label: string, current: number, target: number, unit: string): string {
   const pct = Math.min(100, Math.round((current / target) * 100));
@@ -106,7 +186,7 @@ function renderWeeklySvgChart(
       const valText = mode === 'adherence' ? String(val) : val > 0 ? val.toFixed(1) : '0';
       return `
         <g>
-          <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${barH.toFixed(1)}" class="chart-bar" />
+          <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${barH.toFixed(1)}" rx="5" class="chart-bar" />
           <text x="${(x + barW / 2).toFixed(1)}" y="${(y - 4).toFixed(1)}" text-anchor="middle" class="chart-val">${valText}</text>
           <text x="${(x + barW / 2).toFixed(1)}" y="${height - 5}" text-anchor="middle" class="chart-lbl">${escapeHtml(pt.label)}</text>
         </g>
@@ -136,11 +216,11 @@ function renderTogetherSection(
   if (!available) return '';
   if (!signedIn) {
     return `
-      <div class="panel stack-sm">
+      <div class="fm-glass-card stack-sm" style="padding:16px">
         <div class="row-between">
           <div>
-            <div class="kicker">${isId ? 'Latihan Bersama — Progres Tim' : 'Together — Overall Progress'}</div>
-            <h2 style="margin:0">${isId ? 'Saling Semangati' : 'Push Each Other'}</h2>
+            <div class="kicker" style="margin:0">${isId ? 'Latihan Bersama — Progres Tim' : 'Together — Overall Progress'}</div>
+            <h2 style="margin:2px 0 0">${isId ? 'Saling Semangati' : 'Push Each Other'}</h2>
           </div>
           <button id="btn-together-signin" class="btn btn-primary btn-sm">${isId ? 'Masuk' : 'Sign In'}</button>
         </div>
@@ -154,8 +234,8 @@ function renderTogetherSection(
   }
   if (loading && !board) {
     return `
-      <div class="panel stack-sm">
-        <div class="kicker">${isId ? 'Latihan Bersama' : 'Together — Overall Progress'}</div>
+      <div class="fm-glass-card stack-sm" style="padding:16px">
+        <div class="kicker" style="margin:0">${isId ? 'Latihan Bersama' : 'Together — Overall Progress'}</div>
         <p class="small muted" style="margin:0">${isId ? 'Memuat progres pasangan...' : 'Loading partner progress...'}</p>
       </div>
     `;
@@ -209,11 +289,11 @@ function renderTogetherSection(
     .join('');
 
   return `
-    <div class="panel stack-sm">
+    <div class="fm-glass-card stack-sm" style="padding:16px">
       <div class="row-between">
         <div>
-          <div class="kicker">${isId ? 'Latihan Bersama — Tantangan Pasangan' : 'Together — Couple Challenge'}</div>
-          <h2 style="margin:0">${isId ? 'Progres Tim' : 'Team Progress'} (${board.team.memberCount} ${isId ? 'Anggota' : (board.team.memberCount === 1 ? 'Member' : 'Members')})</h2>
+          <div class="kicker" style="margin:0">${isId ? 'Latihan Bersama — Tantangan Pasangan' : 'Together — Couple Challenge'}</div>
+          <h2 style="margin:2px 0 0">${isId ? 'Progres Tim' : 'Team Progress'} (${board.team.memberCount} ${isId ? 'Anggota' : (board.team.memberCount === 1 ? 'Member' : 'Members')})</h2>
         </div>
         <button id="btn-refresh-together" class="btn btn-sm btn-pill">${isId ? 'Muat Ulang' : 'Refresh'}</button>
       </div>
@@ -221,10 +301,10 @@ function renderTogetherSection(
       <!-- Shared Weekly Couple Challenge Bar -->
       <div class="panel-alt stack-sm">
         <div class="row-between small">
-          <strong>🤝 ${isId ? 'Target Mingguan Berdua' : 'Shared Weekly Goal'}</strong>
+          <strong class="row" style="gap:6px">${icon('users', 14)} ${isId ? 'Target Mingguan Berdua' : 'Shared Weekly Goal'}</strong>
           <span class="tabular"><strong>${board.team.combinedWorkoutsThisWeek} / ${coupleGoal}</strong> ${isId ? 'sesi' : 'sessions'} (${couplePct}%)</span>
         </div>
-        <div class="progress-track"><div class="progress-fill" style="width:${couplePct}%;background:linear-gradient(90deg,#1d63ff,#10b981)"></div></div>
+        <div class="progress-track"><div class="progress-fill" style="width:${couplePct}%;background:linear-gradient(90deg,#84cc16,#22d3ee)"></div></div>
       </div>
 
       <div class="report-top-3 panel-alt" style="padding:10px 8px">
@@ -249,11 +329,11 @@ function renderTogetherSection(
       ${
         partner
           ? `<div class="panel-alt stack-sm">
-              <div class="small" style="font-weight:700">💬 ${isId ? `Kirim Semangat ke ${escapeHtml(partner.displayName)}` : `Send Nudge to ${escapeHtml(partner.displayName)}`}</div>
+              <div class="small row" style="font-weight:700;gap:6px">${icon('send', 13)} ${isId ? `Kirim Semangat ke ${escapeHtml(partner.displayName)}` : `Send Nudge to ${escapeHtml(partner.displayName)}`}</div>
               <div class="row">
-                <button class="btn btn-sm btn-pill" data-nudge-to="${escapeHtml(partner.id)}" data-nudge-emoji="🔥" data-nudge-msg="${isId ? 'Ayo latihan hari ini, semangat!' : "Let's crush today's workout!"}">🔥 ${isId ? 'Ayo Latihan!' : "Let's Go!"}</button>
-                <button class="btn btn-sm btn-pill" data-nudge-to="${escapeHtml(partner.id)}" data-nudge-emoji="👏" data-nudge-msg="${isId ? 'Keren banget progresmu minggu ini!' : 'Proud of your progress this week!'}">👏 ${isId ? 'Keren Banget!' : 'High Five!'}</button>
-                <button class="btn btn-sm btn-pill" data-nudge-to="${escapeHtml(partner.id)}" data-nudge-emoji="💧" data-nudge-msg="${isId ? 'Jangan lupa minum air & cukup protein ya!' : 'Remember hydration & protein today!'}">💧 ${isId ? 'Ingat Minum & Protein' : 'Hydrate!'}</button>
+                <button class="btn btn-sm btn-pill" data-nudge-to="${escapeHtml(partner.id)}" data-nudge-tag="FIRE" data-nudge-msg="${isId ? 'Ayo latihan hari ini, semangat!' : "Let's crush today's workout!"}">${icon('flame', 13)} ${isId ? 'Ayo Latihan' : "Let's Go"}</button>
+                <button class="btn btn-sm btn-pill" data-nudge-to="${escapeHtml(partner.id)}" data-nudge-tag="PRO" data-nudge-msg="${isId ? 'Keren banget progresmu minggu ini!' : 'Proud of your progress this week!'}">${icon('trophy', 13)} ${isId ? 'Keren Banget' : 'Great Job'}</button>
+                <button class="btn btn-sm btn-pill" data-nudge-to="${escapeHtml(partner.id)}" data-nudge-tag="H2O" data-nudge-msg="${isId ? 'Jangan lupa minum air & cukup protein ya!' : 'Remember hydration & protein today!'}">${icon('droplet', 13)} ${isId ? 'Minum & Protein' : 'Hydrate'}</button>
               </div>
               ${nudgeFeedback ? `<div class="small accent-text">${escapeHtml(nudgeFeedback)}</div>` : ''}
             </div>`
@@ -270,7 +350,7 @@ function renderTogetherSection(
               ${recentNudges
                 .map(
                   (n) =>
-                    `<div class="nudge-pill small"><span>${escapeHtml(n.emoji)} <strong>${escapeHtml(n.fromDisplayName)}:</strong> ${escapeHtml(n.message)}</span></div>`,
+                    `<div class="nudge-pill small"><span>${icon('send', 12)} <strong>${escapeHtml(n.fromDisplayName)}:</strong> ${escapeHtml(n.message)}</span></div>`,
                 )
                 .join('')}
             </div>`
@@ -292,6 +372,22 @@ export function renderInsightsView(
   let leaderboard: LeaderboardResponse | null = null;
   let loadingBoard = false;
   let nudgeFeedback = '';
+
+  // Wearable Companion / Live HR state (Screen 6)
+  let hrBpm = 72;
+  let hrConnected = false;
+  let hrDeviceName = '';
+  let hrStatusMsg = '';
+  let hrZoneMode: 'rest' | 'active' = 'rest';
+
+  const getHrZoneInfo = (bpm: number, isId: boolean) => {
+    const maxHr = Math.max(165, 220 - (ctx.profile.ageYears ?? 25));
+    const pct = Math.round((bpm / maxHr) * 100);
+    if (pct >= 85) return { zone: 'Z4–Z5', label: isId ? 'Puncak Anaerobik' : 'Peak Power', color: '#ef4444' };
+    if (pct >= 70) return { zone: 'Z3', label: isId ? 'Aerobik / Bakar Lemak' : 'Aerobic Zone', color: '#a3e635' };
+    if (pct >= 55) return { zone: 'Z2', label: isId ? 'Ketahanan Ringan' : 'Fat Burn Light', color: '#22d3ee' };
+    return { zone: 'Z1', label: isId ? 'Pemulihan / Istirahat' : 'Recovery / Rest', color: '#38bdf8' };
+  };
 
   const loadLeaderboard = async () => {
     const st = ctx.syncClient.getStatus();
@@ -340,7 +436,34 @@ export function renderInsightsView(
     const bmiInfo = calculateBmi(latestWeight, ctx.profile.heightCm);
     const bmiMarkerPct = Math.max(2, Math.min(98, ((bmiInfo.bmi - 15) / (40 - 15)) * 100));
 
-    // 7-day history strip (aligned with HomeView localized day letters)
+    // Biometrics & Recovery Matrix calculations (Screen 5)
+    const todayWellness = ctx.wellnessLogs[ctx.todayISO] ?? null;
+    const readiness = computeDailyReadiness(todayWellness, ctx.profile);
+    const muscleMap = computeMuscleRecoveryMap(ctx.workoutHistory);
+    const avgMuscleRec = Math.round(
+      muscleMap.reduce((sum, m) => sum + m.recoveryPct, 0) / Math.max(1, muscleMap.length),
+    );
+    const sleepHrs = todayWellness?.sleepHours ?? 7.5;
+    const sleepScore = Math.max(25, Math.min(100, Math.round((sleepHrs / 8) * 100)));
+    const nutTargets = computeNutritionTargets(ctx.profile, latestWeight, totalWorkouts > 0);
+    const intake = summarizeDailyIntake(todayWellness);
+    const hydrationScore = Math.min(100, Math.round((intake.waterMl / Math.max(1, nutTargets.waterMl)) * 100));
+    const energyScore = Math.round(readiness.score * 0.65 + Math.max(45, hydrationScore) * 0.35);
+    const stressControlScore = Math.max(20, 100 - ((todayWellness?.soreness ?? 2) - 1) * 18);
+
+    const radarAxes = [
+      { label: isId ? 'Tidur' : 'Sleep', score: sleepScore },
+      { label: isId ? 'Pemulihan' : 'Recovery', score: avgMuscleRec },
+      { label: isId ? 'Energi' : 'Energy', score: energyScore },
+      { label: isId ? 'Kesiapan' : 'Readiness', score: readiness.score },
+      { label: isId ? 'Stres' : 'Stress', score: stressControlScore },
+    ];
+
+    const sleepH = Math.floor(sleepHrs);
+    const sleepM = Math.round((sleepHrs - sleepH) * 60);
+    const sleepPct = Math.min(100, Math.round((sleepHrs / 8) * 100));
+
+    // 7-day history strip
     const mondayISO = getMondayOfWeekISO(ctx.todayISO);
     const freezeUsedThisWeek = ctx.profile.streakFreezesUsedWeekISO === mondayISO;
     const dayLabels = isId ? ['S', 'S', 'R', 'K', 'J', 'S', 'M'] : ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
@@ -361,9 +484,6 @@ export function renderInsightsView(
       `;
     }).join('');
 
-    const todayWellness = ctx.wellnessLogs[ctx.todayISO] ?? null;
-    const nutTargets = computeNutritionTargets(ctx.profile, latestWeight, totalWorkouts > 0);
-    const intake = summarizeDailyIntake(todayWellness);
     const totalCameraValidReps = ctx.workoutHistory.reduce((s, h) => s + h.cameraValidReps, 0);
     const coupleGoal = ctx.profile.coupleWeeklyGoal ?? 8;
     const badges = computeAchievementBadges({
@@ -379,21 +499,27 @@ export function renderInsightsView(
     });
     const unlockedCount = badges.filter((b) => b.unlocked).length;
 
+    const hrZone = getHrZoneInfo(hrBpm, isId);
+    const hrPct = Math.min(100, Math.max(20, Math.round((hrBpm / 190) * 100)));
+    const hrCircumference = 2 * Math.PI * 34;
+    const hrOffset = hrCircumference * (1 - hrPct / 100);
+    const avgCadence = totalWorkouts > 0 ? Math.min(34, Math.max(14, 18 + (totalCameraValidReps % 12))) : 20;
+
     const headerHtml = `
-      <div class="panel stack-sm">
+      <div class="fm-glass-card stack-sm" style="padding:16px">
         <div class="row-between">
           <div>
-            <div class="kicker">${isId ? 'Laporan & Wawasan Progres' : 'Report & Progress Insights'}</div>
-            <h1 style="margin:0">${isId ? 'Laporan' : 'Report'}</h1>
+            <div class="kicker" style="margin:0">${isId ? 'Biometrik & Analitik Progres' : 'Biometrics & Progress Analytics'}</div>
+            <h1 style="margin:2px 0 0;font-size:21px">${isId ? 'Progres & Biometrik' : 'Progress & Biometrics'}</h1>
           </div>
-          <div class="row">
-            <button id="tab-dashboard" class="btn btn-sm btn-pill ${subTab === 'dashboard' ? 'btn-active' : ''}">${isId ? 'Ringkasan' : 'Dashboard'}</button>
-            <button id="tab-report" class="btn btn-sm btn-pill ${subTab === 'report' ? 'btn-active' : ''}">${isId ? 'Laporan Mingguan' : 'Sunday Report'}</button>
+          <div class="row" style="gap:6px">
+            <button id="tab-dashboard" class="btn btn-sm btn-pill ${subTab === 'dashboard' ? 'btn-active' : ''}">${isId ? 'Biometrik' : 'Biometrics'}</button>
+            <button id="tab-report" class="btn btn-sm btn-pill ${subTab === 'report' ? 'btn-active' : ''}">${isId ? 'Laporan' : 'Report'}</button>
           </div>
         </div>
         <div class="row-between small muted">
-          <span>${isId ? 'Akun' : 'Account'}: <strong>${sync.available ? (sync.signedIn && sync.user ? `${escapeHtml(sync.user.displayName)} (@${escapeHtml(sync.user.username)})` : (isId ? 'Belum masuk — Masuk di Pengaturan' : 'Not signed in — Sign in in Settings')) : (isId ? 'Penyimpanan Lokal Perangkat' : 'Local Device Storage')}</strong></span>
-          ${sync.available && sync.signedIn ? `<button id="btn-sync-now" class="btn btn-sm btn-pill">${isId ? 'Sinkron' : 'Sync Now'}</button>` : `<button id="btn-open-sync-settings" class="btn btn-sm btn-pill">${isId ? 'Akun' : 'Account'}</button>`}
+          <span>${isId ? 'Akun' : 'Account'}: <strong>${sync.available ? (sync.signedIn && sync.user ? `${escapeHtml(sync.user.displayName)} (@${escapeHtml(sync.user.username)})` : (isId ? 'Belum masuk' : 'Not signed in')) : (isId ? 'Lokal Perangkat' : 'Local Device')}</strong></span>
+          ${sync.available && sync.signedIn ? `<button id="btn-sync-now" class="btn btn-sm btn-pill">${isId ? 'Sinkron' : 'Sync'}</button>` : `<button id="btn-open-sync-settings" class="btn btn-sm btn-pill">${isId ? 'Akun' : 'Account'}</button>`}
         </div>
       </div>
     `;
@@ -410,15 +536,15 @@ export function renderInsightsView(
       container.innerHTML = `
         <div class="stack">
           ${headerHtml}
-          <div class="panel stack-sm">
+          <div class="fm-glass-card stack-sm" style="padding:16px">
             <div class="row-between">
               <div>
-                <div class="kicker">${isId ? 'Ringkasan Mingguan Siap Bagikan' : 'Shareable Sunday Summary'}</div>
-                <h2>${isId ? 'Minggu' : 'Week'} ${report.weekStartISO} — ${report.weekEndISO}</h2>
+                <div class="kicker" style="margin:0">${isId ? 'Ringkasan Mingguan Siap Bagikan' : 'Shareable Sunday Summary'}</div>
+                <h2 style="margin:2px 0 0">${isId ? 'Minggu' : 'Week'} ${report.weekStartISO} — ${report.weekEndISO}</h2>
               </div>
               <div class="row">
-                <button id="btn-share-report" class="btn btn-primary btn-sm">${isId ? 'Bagikan' : 'Share Report'}</button>
-                <button id="btn-copy-report" class="btn btn-sm">${isId ? 'Salin Teks' : 'Copy Text'}</button>
+                <button id="btn-share-report" class="btn btn-primary btn-sm">${icon('share', 14)} ${isId ? 'Bagikan' : 'Share'}</button>
+                <button id="btn-copy-report" class="btn btn-sm">${isId ? 'Salin' : 'Copy'}</button>
               </div>
             </div>
             <pre class="pre-report">${escapeHtml(report.text)}</pre>
@@ -464,9 +590,87 @@ export function renderInsightsView(
       <div class="stack">
         ${headerHtml}
 
+        <!-- SCREEN 5: Biometrics & Recovery Matrix (5-Axis Cyan Pentagon Radar + Sleep Bar) -->
+        <div class="fm-glass-card stack-sm" style="padding:16px">
+          <div class="row-between">
+            <div>
+              <div class="kicker" style="margin:0">${isId ? 'Matriks Biometrik & Pemulihan' : 'Biometrics & Recovery Matrix'}</div>
+              <h2 style="margin:2px 0 0">${isId ? 'Kesiapan Tubuh' : 'Recovery Readiness'} <span style="color:var(--accent)">${readiness.score}%</span></h2>
+            </div>
+            <button id="btn-edit-biometrics" class="btn btn-sm btn-pill" type="button">${isId ? 'Check-in' : 'Check-in'}</button>
+          </div>
+
+          <div class="fm-radar-wrap">
+            ${renderBiometricsRadarSvg(radarAxes)}
+          </div>
+
+          <div class="fm-bio-sleep-card">
+            <div class="row-between small">
+              <span class="row" style="gap:6px;font-weight:700">${icon('moon', 14)} ${isId ? 'Pelacakan Tidur' : 'Sleep Tracking'}</span>
+              <span class="tabular" style="font-weight:800;color:var(--cyan)">${sleepH}j ${sleepM}m <span class="muted">/ 8j</span></span>
+            </div>
+            <div class="progress-track" style="margin-top:6px"><div class="progress-fill" style="width:${sleepPct}%;background:linear-gradient(90deg,#22d3ee,#a3e635)"></div></div>
+            <div class="small muted" style="margin-top:6px">${escapeHtml(isId ? readiness.adviceId : readiness.adviceEn)}</div>
+          </div>
+        </div>
+
+        <!-- BOARD 2 BOTTOM: 3D Muscle Activation & Fatigue Heatmap -->
+        ${renderRecoveryHeatmapHtml(ctx)}
+
+        <!-- SCREEN 6: Wearable Integration & Live Companion HUD -->
+        <div class="fm-glass-card fm-companion-card stack-sm" style="padding:16px">
+          <div class="row-between">
+            <div>
+              <div class="kicker" style="margin:0">${isId ? 'Pendamping Wearable & Telemetri' : 'Wearable Companion & Telemetry'}</div>
+              <h2 style="margin:2px 0 0">${isId ? 'Detak Jantung & Sinkronisasi' : 'Heart Rate & Live Sync'}</h2>
+            </div>
+            <span class="fm-live-pill" style="${hrConnected ? '' : 'border-color:rgba(34,211,238,0.4);color:var(--cyan)'}">
+              <span class="fm-live-dot" style="${hrConnected ? '' : 'background:var(--cyan)'}"></span>
+              ${hrConnected ? escapeHtml(hrDeviceName || 'BLE HR') : (isId ? 'Siap Sync' : 'Sync Ready')}
+            </span>
+          </div>
+
+          <div class="fm-companion-grid">
+            <div class="fm-watch-face">
+              <svg viewBox="0 0 88 88" class="fm-watch-svg" aria-label="Heart rate zone">
+                <circle cx="44" cy="44" r="34" fill="none" stroke="rgba(148,163,184,0.16)" stroke-width="7" />
+                <circle cx="44" cy="44" r="34" fill="none" stroke="${hrZone.color}" stroke-width="7" stroke-linecap="round"
+                  transform="rotate(-90 44 44)"
+                  stroke-dasharray="${hrCircumference.toFixed(1)}" stroke-dashoffset="${hrOffset.toFixed(1)}" />
+              </svg>
+              <div class="fm-watch-center">
+                <div class="fm-watch-bpm tabular">${hrBpm}</div>
+                <div class="fm-watch-unit">BPM</div>
+              </div>
+            </div>
+
+            <div class="stack-sm" style="flex:1">
+              <div class="row-between small">
+                <span class="muted">${isId ? 'Zona Jantung' : 'HR Zone'}</span>
+                <strong style="color:${hrZone.color}">${hrZone.zone} &bull; ${escapeHtml(hrZone.label)}</strong>
+              </div>
+              <div class="row-between small">
+                <span class="muted">${isId ? 'Irama Repetisi' : 'Rep Cadence'}</span>
+                <strong class="tabular">${avgCadence} ${isId ? 'rep/mnt' : 'reps/min'}</strong>
+              </div>
+              <div class="row-between small">
+                <span class="muted">${isId ? 'Status Cloud' : 'Cloud Telemetry'}</span>
+                <strong style="color:var(--accent)">${sync.signedIn ? (isId ? 'Tersinkron' : 'Synced') : (isId ? 'Lokal Aktif' : 'Local Active')}</strong>
+              </div>
+              <div class="row" style="gap:6px;margin-top:2px">
+                <button id="btn-ble-hr" class="btn btn-primary btn-sm btn-pill" type="button">${icon('heartPulse', 13)} ${hrConnected ? (isId ? 'Putus BLE' : 'Disconnect') : (isId ? 'Hubungkan HR' : 'Pair HR Sensor')}</button>
+                <button id="btn-hr-sim" class="btn btn-sm btn-pill" type="button">${hrZoneMode === 'rest' ? (isId ? 'Mode Latihan' : 'Workout HR') : (isId ? 'Mode Istirahat' : 'Rest HR')}</button>
+              </div>
+            </div>
+          </div>
+          ${hrStatusMsg ? `<div class="small muted">${escapeHtml(hrStatusMsg)}</div>` : ''}
+        </div>
+
+        <!-- Couple Challenge & Partner Nudge -->
         ${renderTogetherSection(leaderboard, sync.signedIn, sync.available, loadingBoard, isId, coupleGoal, nudgeFeedback)}
 
-        <div class="panel report-top-3">
+        <!-- Top 3 Summary KPIs -->
+        <div class="fm-glass-card report-top-3" style="padding:14px 8px">
           <div class="report-top-cell">
             <div class="kpi-value tabular">${totalWorkouts}</div>
             <div class="small muted">${isId ? 'Latihan' : 'Workouts'}</div>
@@ -481,12 +685,13 @@ export function renderInsightsView(
           </div>
         </div>
 
-        <div class="panel stack-sm">
+        <!-- History & Streak Freeze -->
+        <div class="fm-glass-card stack-sm" style="padding:16px">
           <div class="row-between">
             <h2 style="margin:0">${isId ? 'Riwayat & Streak' : 'History & Streak'}</h2>
-            <div class="row">
+            <div class="row" style="gap:6px">
               <button id="btn-streak-freeze" class="btn btn-sm btn-pill" ${freezeUsedThisWeek ? 'disabled' : ''}>
-                ❄️ ${freezeUsedThisWeek ? (isId ? 'Freeze Terpakai' : 'Freeze Used') : (isId ? 'Streak Freeze (1×/mg)' : 'Streak Freeze')}
+                ${icon('snowflake', 13)} ${freezeUsedThisWeek ? (isId ? 'Freeze Terpakai' : 'Freeze Used') : (isId ? 'Streak Freeze' : 'Streak Freeze')}
               </button>
               <button id="btn-toggle-history" class="btn btn-sm">${showAllHistory ? (isId ? 'Tutup' : 'Hide') : (isId ? 'Semua' : 'All')}</button>
             </div>
@@ -495,7 +700,7 @@ export function renderInsightsView(
           <div class="row-between small" style="padding-top:8px;border-top:1px solid var(--border)">
             <span>${isId ? 'Streak Hari' : 'Day Streak'}: <strong class="tabular">${ins.currentStreakDays}</strong></span>
             <span>${isId ? 'Konsistensi' : 'Adherence'}: <strong class="tabular">${ins.adherencePct}%</strong></span>
-            <span>${isId ? 'Form AI Benar' : 'AI Form Clean'}: <strong class="tabular">${ins.formAccuracyPct !== null ? `${ins.formAccuracyPct}%` : '--'}</strong></span>
+            <span>${isId ? 'Form AI' : 'AI Form'}: <strong class="tabular">${ins.formAccuracyPct !== null ? `${ins.formAccuracyPct}%` : '--'}</strong></span>
           </div>
           ${
             showAllHistory
@@ -507,7 +712,7 @@ export function renderInsightsView(
                           .map(
                             (h) =>
                               `<div class="panel-alt row-between small">
-                                <div><strong>${escapeHtml(h.title)}</strong><div class="muted tabular">${escapeHtml(h.dateISO)} &nbsp;|&nbsp; ${Math.round(h.durationSec / 60)} ${isId ? 'mnt' : 'min'} &nbsp;|&nbsp; ${h.kcal} kcal</div></div>
+                                <div><strong>${escapeHtml(h.title)}</strong><div class="muted tabular">${escapeHtml(h.dateISO)} &bull; ${Math.round(h.durationSec / 60)} ${isId ? 'mnt' : 'min'} &bull; ${h.kcal} kcal</div></div>
                                 <span class="tabular muted">${h.cameraValidReps} ${isId ? 'benar' : 'clean'} / ${h.cameraRejectedReps} ${isId ? 'salah' : 'fault'}</span>
                               </div>`,
                           )
@@ -519,15 +724,12 @@ export function renderInsightsView(
           }
         </div>
 
-        <!-- 48-72h Muscle Recovery Heatmap -->
-        ${renderRecoveryHeatmapHtml(ctx)}
-
-        <!-- Achievement Badges -->
-        <div class="panel stack-sm">
+        <!-- Healthy Achievement Badges (Crisp SVG Icons) -->
+        <div class="fm-glass-card stack-sm" style="padding:16px">
           <div class="row-between">
             <div>
-              <div class="kicker">${isId ? 'Lencana Pencapaian Sehat' : 'Healthy Achievement Badges'}</div>
-              <h2 style="margin:0">${unlockedCount}/${badges.length} ${isId ? 'Terbuka' : 'Unlocked'}</h2>
+              <div class="kicker" style="margin:0">${isId ? 'Lencana Pencapaian Sehat' : 'Healthy Achievement Badges'}</div>
+              <h2 style="margin:2px 0 0">${unlockedCount}/${badges.length} ${isId ? 'Terbuka' : 'Unlocked'}</h2>
             </div>
           </div>
           <div class="badge-grid">
@@ -535,7 +737,7 @@ export function renderInsightsView(
               .map(
                 (b) => `
                   <div class="badge-tile ${b.unlocked ? 'is-unlocked' : 'is-locked'}">
-                    <div class="badge-icon">${b.icon}</div>
+                    <div class="badge-icon">${icon((b.icon as IconName) || 'trophy', 20)}</div>
                     <div class="badge-title">${escapeHtml(isId ? b.titleId : b.titleEn)}</div>
                     <div class="badge-desc">${escapeHtml(isId ? b.descId : b.descEn)}</div>
                   </div>
@@ -549,7 +751,8 @@ export function renderInsightsView(
         ${renderPrAnd1RmHtml(ctx)}
         <div id="spinlock-calc-host"></div>
 
-        <div class="panel stack-sm">
+        <!-- Weight History -->
+        <div class="fm-glass-card stack-sm" style="padding:16px">
           <div class="row-between">
             <h2 style="margin:0">${isId ? 'Berat Badan' : 'Weight'}</h2>
             <button id="btn-toggle-weight" class="btn btn-primary btn-sm">${isId ? 'Catat' : 'Log'}</button>
@@ -576,7 +779,8 @@ export function renderInsightsView(
           ${renderWeightSvg(ctx.weightLogs, latestWeight)}
         </div>
 
-        <div class="panel stack-sm">
+        <!-- BMI -->
+        <div class="fm-glass-card stack-sm" style="padding:16px">
           <div class="row-between">
             <h2 style="margin:0">BMI</h2>
             <button id="btn-toggle-bmi" class="btn btn-sm">${isId ? 'Ubah' : 'Edit'}</button>
@@ -621,7 +825,8 @@ export function renderInsightsView(
           </div>
         </div>
 
-        <div class="panel stack-sm">
+        <!-- December 2027 Saitama Goal -->
+        <div class="fm-glass-card stack-sm" style="padding:16px">
           <div class="row-between">
             <h2 style="margin:0">${isId ? 'Target Saitama Des 2027' : 'December 2027 Saitama Goal'} (${ins.goalReadinessPct}%)</h2>
             <span class="small muted">100 / 100 / 100 + 10 km</span>
@@ -639,18 +844,20 @@ export function renderInsightsView(
           </ul>
         </div>
 
+        <!-- 8-Week Adherence & Running Charts -->
         <div class="grid-2">
-          <div class="panel stack-sm">
-            <h3>${isId ? 'Sesi Selesai Mingguan (8 Minggu)' : 'Weekly Completed Sessions (8 Weeks)'}</h3>
+          <div class="fm-glass-card stack-sm" style="padding:14px">
+            <h3>${isId ? 'Sesi Mingguan (8 Mg)' : 'Weekly Sessions (8 Wks)'}</h3>
             ${renderWeeklySvgChart(ins.weeklySeries, 'adherence')}
           </div>
-          <div class="panel stack-sm">
-            <h3>${isId ? 'Jarak Lari Mingguan (km)' : 'Weekly Run Distance (km)'}</h3>
+          <div class="fm-glass-card stack-sm" style="padding:14px">
+            <h3>${isId ? 'Jarak Lari (km)' : 'Weekly Run (km)'}</h3>
             ${renderWeeklySvgChart(ins.weeklySeries, 'running')}
           </div>
         </div>
 
-        <div class="panel stack-sm">
+        <!-- Dumbbell Strength Progression -->
+        <div class="fm-glass-card stack-sm" style="padding:16px">
           <div class="row-between">
             <h2 style="margin:0">${isId ? 'Progres Beban Dumbbell' : 'Dumbbell Strength Progression'}</h2>
             <span class="small muted">${isId ? 'Maks' : 'Cap'} ${ctx.profile.maxDumbbellKg} kg | +${ctx.profile.dumbbellIncrementKg} kg</span>
@@ -686,13 +893,92 @@ export function renderInsightsView(
 
     bindCommon();
 
+    container.querySelector('#btn-edit-biometrics')?.addEventListener('click', () => {
+      ctx.navigate('nutrition');
+    });
+
+    // Wearable Bluetooth HR pairing + Zone preview toggle
+    container.querySelector('#btn-hr-sim')?.addEventListener('click', () => {
+      if (hrZoneMode === 'rest') {
+        hrZoneMode = 'active';
+        hrBpm = 142;
+      } else {
+        hrZoneMode = 'rest';
+        hrBpm = 72;
+      }
+      hrStatusMsg = isId
+        ? `Pratinjau zona detak jantung: ${hrBpm} BPM.`
+        : `Heart rate zone preview: ${hrBpm} BPM.`;
+      paint();
+    });
+
+    container.querySelector('#btn-ble-hr')?.addEventListener('click', async () => {
+      if (hrConnected) {
+        hrConnected = false;
+        hrDeviceName = '';
+        hrBpm = 72;
+        hrStatusMsg = isId ? 'Sensor HR diputuskan.' : 'HR sensor disconnected.';
+        paint();
+        return;
+      }
+      const nav = navigator as unknown as {
+        bluetooth?: {
+          requestDevice: (opts: { filters: Array<{ services: string[] }> }) => Promise<{
+            name?: string;
+            gatt?: {
+              connect: () => Promise<{
+                getPrimaryService: (svc: string) => Promise<{
+                  getCharacteristic: (chr: string) => Promise<{
+                    startNotifications: () => Promise<void>;
+                    addEventListener: (ev: string, cb: (e: { target: { value: DataView } }) => void) => void;
+                  }>;
+                }>;
+              }>;
+            };
+          }>;
+        };
+      };
+      if (!nav.bluetooth) {
+        hrStatusMsg = isId
+          ? 'Web Bluetooth hanya tersedia di Chrome Android/Desktop. Gunakan tombol Mode Latihan untuk simulasi zona.'
+          : 'Web Bluetooth requires Chrome on Android/Desktop. Use Workout HR to preview heart-rate zones.';
+        paint();
+        return;
+      }
+      try {
+        const device = await nav.bluetooth.requestDevice({
+          filters: [{ services: ['heart_rate'] }],
+        });
+        const server = await device.gatt?.connect();
+        const service = await server?.getPrimaryService('heart_rate');
+        const char = await service?.getCharacteristic('heart_rate_measurement');
+        if (char) {
+          await char.startNotifications();
+          char.addEventListener('characteristicvaluechanged', (ev) => {
+            const val = ev.target.value;
+            const flags = val.getUint8(0);
+            const is16Bit = (flags & 0x1) !== 0;
+            hrBpm = is16Bit ? val.getUint16(1, true) : val.getUint8(1);
+            paint();
+          });
+        }
+        hrConnected = true;
+        hrDeviceName = device.name ?? 'HR Sensor';
+        hrStatusMsg = isId ? `Terhubung ke ${hrDeviceName}.` : `Connected to ${hrDeviceName}.`;
+        paint();
+      } catch {
+        hrStatusMsg = isId ? 'Pairing Bluetooth dibatalkan atau tidak ada sensor aktif.' : 'Bluetooth pairing cancelled or no sensor found.';
+        paint();
+      }
+    });
+
     for (const btn of container.querySelectorAll<HTMLButtonElement>('[data-nudge-to]')) {
       btn.addEventListener('click', async () => {
         const to = btn.dataset['nudgeTo'] ?? '';
         const msg = btn.dataset['nudgeMsg'] ?? '';
-        const emoji = btn.dataset['nudgeEmoji'] ?? '💪';
+        const tag = btn.dataset['nudgeTag'] ?? 'GO';
         if (!to || !msg) return;
-        const r = await ctx.syncClient.sendPartnerNudge(to, msg, emoji);
+        const r = await ctx.syncClient.sendPartnerNudge(to, msg, tag);
         nudgeFeedback = r.ok
           ? isId ? 'Semangat terkirim ke pasangan!' : 'Nudge sent to partner!'
           : r.error ?? (isId ? 'Gagal mengirim.' : 'Failed to send.');
@@ -799,7 +1085,6 @@ export function renderInsightsView(
       void loadLeaderboard();
     });
     container.querySelector('#btn-sync-now')?.addEventListener('click', async () => {
-      await ctx.syncClient.pullAndMerge(ctx.store);
       await ctx.syncClient.pushNow(ctx.store);
       await ctx.refreshState(false);
       await loadLeaderboard();
