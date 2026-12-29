@@ -273,18 +273,26 @@ async function bootstrap(): Promise<void> {
     ).join('');
   }
 
+  const moonSvg = `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`;
+  const sunSvg = `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>`;
+
   appEl.innerHTML = `
     <div class="app-shell">
       <header class="top-bar">
         <div class="top-bar-inner">
-          <div class="brand-block">
+          <button id="brand-home-btn" class="brand-lockup" type="button" aria-label="Saitama Coach Home">
+            <span class="brand-spark" aria-hidden="true">⚡</span>
             <span class="brand-name">SAITAMA COACH</span>
-            <span id="brand-sub-text" class="brand-sub">${getLang() === 'id' ? 'Latihan Rumahan • AI Postur' : 'Home Workout • AI Posture'}</span>
-          </div>
+          </button>
           <div class="top-bar-actions">
-            <span id="header-done-pill" class="header-stat-pill tabular">0</span>
-            <button id="quick-lang-btn" class="btn btn-sm btn-pill" aria-label="Switch language">${getLang().toUpperCase()}</button>
-            <button id="quick-theme-btn" class="btn btn-sm btn-pill" aria-label="Toggle theme">${getLang() === 'id' ? 'Tema' : 'Theme'}</button>
+            <button id="header-done-pill" class="header-flame-pill tabular" type="button" aria-label="Workout streak & count">
+              <span class="flame-icon" aria-hidden="true">🔥</span>
+              <span id="header-done-num">0</span>
+            </button>
+            <button id="header-ai-btn" class="header-gold-pill" type="button" aria-label="AI Posture Coach">
+              <span aria-hidden="true">✦</span> AI
+            </button>
+            <button id="quick-theme-btn" class="header-icon-btn" type="button" aria-label="Toggle theme">${moonSvg}</button>
           </div>
         </div>
       </header>
@@ -295,33 +303,35 @@ async function bootstrap(): Promise<void> {
 
   const bottomNav = appEl.querySelector<HTMLElement>('#bottom-nav')!;
   const outlet = appEl.querySelector<HTMLElement>('#main-outlet')!;
-  const headerDonePill = appEl.querySelector<HTMLElement>('#header-done-pill');
-  const brandSubText = appEl.querySelector<HTMLElement>('#brand-sub-text');
-  const langBtn = appEl.querySelector<HTMLButtonElement>('#quick-lang-btn');
+  const headerDoneNum = appEl.querySelector<HTMLElement>('#header-done-num');
+  const headerDonePill = appEl.querySelector<HTMLButtonElement>('#header-done-pill');
+  const headerAiBtn = appEl.querySelector<HTMLButtonElement>('#header-ai-btn');
+  const brandHomeBtn = appEl.querySelector<HTMLButtonElement>('#brand-home-btn');
   const themeBtn = appEl.querySelector<HTMLButtonElement>('#quick-theme-btn');
   let allowOfflineGuest = false;
   let renderSeq = 0;
 
+  brandHomeBtn?.addEventListener('click', () => ctx.navigate('today'));
+  headerDonePill?.addEventListener('click', () => ctx.navigate('report'));
+  headerAiBtn?.addEventListener('click', () => ctx.navigate('practice'));
+
   installGlobalErrorBoundary(outlet);
 
   function updateHeaderBadge(): void {
-    const isId = getLang() === 'id';
-    if (brandSubText) {
-      brandSubText.textContent = isId ? 'Latihan Rumahan • AI Postur' : 'Home Workout • AI Posture';
-    }
+    const isDarkNow =
+      document.documentElement.dataset['theme'] === 'dark' ||
+      (!document.documentElement.dataset['theme'] &&
+        window.matchMedia('(prefers-color-scheme: dark)').matches);
     if (themeBtn) {
-      themeBtn.textContent = isId ? 'Tema' : 'Theme';
+      themeBtn.innerHTML = isDarkNow ? sunSvg : moonSvg;
     }
-    if (!headerDonePill) return;
     const totalDone =
       Object.values(ctx.dayLogs).filter(
         (l) => l.status === 'completed' || l.status === 'completed_minimum',
       ).length + ctx.workoutHistory.length;
-    const st = syncClient.getStatus();
-    headerDonePill.textContent =
-      st.signedIn && st.user
-        ? `${st.user.displayName} • ${totalDone}`
-        : `${totalDone} ${isId ? 'selesai' : 'done'}`;
+    if (headerDoneNum) {
+      headerDoneNum.textContent = String(totalDone);
+    }
   }
   updateHeaderBadge();
 
@@ -460,18 +470,6 @@ async function bootstrap(): Promise<void> {
     window.scrollTo({ top: 0 });
   }
 
-  langBtn?.addEventListener('click', async () => {
-    const next: AppLanguage = getLang() === 'id' ? 'en' : 'id';
-    setLang(next);
-    document.documentElement.lang = next;
-    voiceCoach.setLanguage(next);
-    if (langBtn) langBtn.textContent = next.toUpperCase();
-    const nextProfile = { ...ctx.profile, language: next };
-    await store.saveProfile(nextProfile);
-    await ctx.refreshState(true);
-    await renderRoute();
-  });
-
   themeBtn?.addEventListener('click', async () => {
     const currentlyDark =
       document.documentElement.dataset['theme'] === 'dark' ||
@@ -481,6 +479,7 @@ async function bootstrap(): Promise<void> {
     const nextProfile = { ...ctx.profile, theme: next };
     await store.saveProfile(nextProfile);
     applyTheme(next);
+    updateHeaderBadge();
     await ctx.refreshState(true);
     if (currentRoute === 'settings') {
       const { renderSettingsView } = await import('./ui/views/SettingsView');

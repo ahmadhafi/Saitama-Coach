@@ -192,9 +192,14 @@ class UniversalExerciseAnalyzer implements ExerciseAnalyzer {
       ? angleFromVertical3D(worldLandmarks![c.shoulder]!, worldLandmarks![c.hip]!)
       : angleFromVertical(shoulder, hip);
 
-    // Special handling for AI Posture-Checked Holds (plank, side plank, wall sit, farmer hold, stretches)
+    // Special handling for AI Posture-Checked Holds (plank, side plank, superman, cobra, mat stretches)
     if (this.cfg.id === 'core_hold') {
-      const aligned = plankAngle >= 145 || (hipAngle >= 70 && hipAngle <= 125);
+      const bodyHorizDeg =
+        (Math.atan2(Math.abs(shoulder.y - ankle.y), Math.max(1e-4, Math.abs(shoulder.x - ankle.x))) *
+          180) /
+        Math.PI;
+      const onFloorHorizontal = bodyHorizDeg <= 42;
+      const aligned = onFloorHorizontal && plankAngle >= 148;
       const dt = this.lastTickMs === null ? 0 : Math.min(250, Math.max(0, timestampMs - this.lastTickMs));
       this.lastTickMs = timestampMs;
 
@@ -216,15 +221,23 @@ class UniversalExerciseAnalyzer implements ExerciseAnalyzer {
         }
       } else {
         this.phase = 'ECCENTRIC';
-        this.rejectedReps += dt > 0 && Math.floor(this.holdAccumMs / 1000) !== this.validReps ? 1 : 0;
-        const fault: FormFault = {
-          code: 'HOLD_ALIGNMENT',
-          severity: 'major',
-          shortBanner: 'PAUSED — STRAIGHTEN BODY',
-          voiceCue: 'Straighten your body line and brace your core.',
-          detail: `Body line ${Math.round(plankAngle)} deg (keep straight)`,
-          joints: [c.shoulder, c.hip, c.ankle],
-        };
+        const fault: FormFault = !onFloorHorizontal
+          ? {
+              code: 'GET_ON_FLOOR',
+              severity: 'major',
+              shortBanner: 'PAUSED — GET INTO PLANK ON MAT',
+              voiceCue: 'Get down into horizontal plank position on the mat.',
+              detail: `Body angle ${Math.round(bodyHorizDeg)}° — must be horizontal on mat`,
+              joints: [c.shoulder, c.hip, c.ankle],
+            }
+          : {
+              code: 'HOLD_ALIGNMENT',
+              severity: 'major',
+              shortBanner: 'PAUSED — STRAIGHTEN BODY',
+              voiceCue: 'Straighten your body line and brace your core.',
+              detail: `Body line ${Math.round(plankAngle)} deg (keep >= 148 deg)`,
+              joints: [c.shoulder, c.hip, c.ankle],
+            };
         activeFaults.push(fault);
         highlighted.push(c.shoulder, c.hip, c.ankle);
         cueBanner = fault.shortBanner;
@@ -238,7 +251,7 @@ class UniversalExerciseAnalyzer implements ExerciseAnalyzer {
         primaryAngleLabel: label,
         primaryAngleDeg: plankAngle,
         angles: { bodyLine: round1(plankAngle), hip: round1(hipAngle) },
-        metrics: { minVisibility: round2(best.minVis) },
+        metrics: { bodyHoriz: round1(bodyHorizDeg), minVisibility: round2(best.minVis) },
         cueBanner,
         subCue,
         activeFaults,
@@ -853,7 +866,8 @@ export const CORE_HOLD_SPEC = makeSimpleSpec(
 
 /**
  * Automatically maps ANY exercise in ANY training plan or Body Focus program
- * to its matching real-time AI Camera Coach analyzer & animated form guide.
+ * to its exact biomechanically-strict real-time AI Camera Coach analyzer.
+ * Dedicated movement names ALWAYS take precedence over legacy generic cameraId tags.
  */
 export function resolveCameraExerciseId(step: {
   id: string;
@@ -861,12 +875,33 @@ export function resolveCameraExerciseId(step: {
   mode: 'reps' | 'time';
   cameraId?: CameraExerciseId;
 }): CameraExerciseId {
-  if (step.cameraId) return step.cameraId;
   const n = `${step.id} ${step.name}`.toLowerCase();
 
+  // 1. Dedicated strict full-body / specialized analyzers (override legacy generic tags!)
+  if (n.includes('jumping jack') || n.includes('step jack') || n.includes('star jump')) return 'jumping_jacks';
+  if (n.includes('burpee') || n.includes('squat thrust')) return 'burpee';
+  if (n.includes('glute bridge') || n.includes('hip thrust')) return 'glute_bridge';
+  if (n.includes('wall sit')) return 'wall_sit';
+  if (n.includes('calf raise') || n.includes('calf')) return 'calf_raise';
+  if (
+    n.includes('high knee') ||
+    n.includes('mountain climber') ||
+    n.includes('butt kick') ||
+    n.includes('heel kick') ||
+    n.includes('march') ||
+    n.includes('skater') ||
+    n.includes('knee-to-elbow') ||
+    n.includes('knee to elbow')
+  ) {
+    return 'high_knees';
+  }
+
+  if (step.cameraId) return step.cameraId;
+
+  // 2. Strength & core families
   if (n.includes('goblet') || n.includes('sumo') || n.includes('clean & press')) return 'goblet_squat';
   if (n.includes('lunge') || n.includes('bulgarian') || n.includes('split squat')) return 'reverse_lunge';
-  if (n.includes('squat') && !n.includes('wall sit')) return 'squat';
+  if (n.includes('squat')) return 'squat';
   if (n.includes('rdl') || n.includes('deadlift') || n.includes('good morning')) return 'rdl';
   if (n.includes('floor press') || n.includes('squeeze press') || n.includes('floor fly') || n.includes('skullcrusher')) return 'floor_press';
   if (n.includes('push-up') || n.includes('pushup') || n.includes('push up')) return 'pushup';
@@ -874,9 +909,9 @@ export function resolveCameraExerciseId(step: {
   if (n.includes('row') || n.includes('reverse fly') || n.includes('renegade') || n.includes('shrug')) return 'row';
   if (n.includes('kickback') || n.includes('tricep') || n.includes('dip')) return 'tricep_ext';
   if (n.includes('curl') || n.includes('zottman') || n.includes('finger roll')) return 'curl';
-  if (n.includes('lateral raise') || n.includes('front raise') || n.includes('jumping jack') || n.includes('arm circle') || n.includes('swing') || n.includes('punches') || n.includes('side hop')) return 'lateral_raise';
-  if (n.includes('leg raise') || n.includes('flutter') || n.includes('climber') || n.includes('high knee') || n.includes('glute bridge') || n.includes('calf raise')) return 'leg_raise';
-  if (n.includes('plank') || n.includes('wall sit') || n.includes('hold') || n.includes('superman') || n.includes('stretch') || n.includes('cobra') || n.includes('child') || n.includes('cat-cow') || n.includes('farmer') || n.includes('pinch') || n.includes('fist')) return 'core_hold';
+  if (n.includes('lateral raise') || n.includes('front raise') || n.includes('arm circle') || n.includes('swing') || n.includes('punches')) return 'lateral_raise';
+  if (n.includes('leg raise') || n.includes('flutter') || n.includes('scissor')) return 'leg_raise';
+  if (n.includes('plank') || n.includes('hold') || n.includes('superman') || n.includes('stretch') || n.includes('cobra') || n.includes('child') || n.includes('cat-cow') || n.includes('farmer') || n.includes('pinch') || n.includes('fist')) return 'core_hold';
   if (n.includes('sit-up') || n.includes('situp') || n.includes('crunch') || n.includes('twist') || n.includes('v-up') || n.includes('heel touch')) return 'situp';
 
   return step.mode === 'time' ? 'core_hold' : 'squat';

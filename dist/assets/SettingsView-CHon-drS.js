@@ -1,4 +1,4 @@
-import{L as e,N as t,R as n,v,y,z as a}from"./index-CgKJ9VWU.js";function o(s,c,l,u){let d=c.profile,f=c.syncClient.getStatus(),p=e()===`id`,m=[`goblet_squat`,`floor_press`,`one_arm_row`,`rdl`,`reverse_lunge`,`overhead_press`,`glute_bridge`],h=f.available?f.signedIn&&f.user?`
+import{L as e,N as t,R as n,v,y,z as a}from"./index-BRhR8Iy2.js";function o(s,c,l,u){let d=c.profile,f=c.syncClient.getStatus(),p=e()===`id`,m=[`goblet_squat`,`floor_press`,`one_arm_row`,`rdl`,`reverse_lunge`,`overhead_press`,`glute_bridge`],h=f.available?f.signedIn&&f.user?`
         <div class="panel stack-sm">
           <div class="kicker">${p?`Akun`:`Account`}</div>
           <div class="row-between">
@@ -175,8 +175,7 @@ import{L as e,N as t,R as n,v,y,z as a}from"./index-CgKJ9VWU.js";function o(s,c,
 
         <div class="row" style="margin-top:4px">
           <label class="small" style="display:flex;align-items:center;gap:6px"><input id="set-voice" type="checkbox" ${d.voiceEnabled?`checked`:``} /> ${p?`Aktifkan panduan suara AI`:`Voice coaching enabled`}</label>
-          <label class="small" style="display:flex;align-items:center;gap:6px"><input id="set-debug" type="checkbox" ${d.debugOverlayDefault?`checked`:``} /> ${p?`Overlay debug aktif otomatis`:`Debug overlay on by default`}</label>
-          <label class="small" style="display:flex;align-items:center;gap:6px"><input id="set-guide" type="checkbox" ${d.targetGuideDefault?`checked`:``} /> ${p?`Panduan pose aktif otomatis`:`Target form guide on by default`}</label>
+          <label class="small" style="display:flex;align-items:center;gap:6px"><input id="set-guide" type="checkbox" ${d.targetGuideDefault?`checked`:``} /> ${p?`Panduan gerakan aktif otomatis`:`Target form guide on by default`}</label>
         </div>
         <div class="row">
           <button id="btn-test-voice" type="button" class="btn btn-sm btn-pill">${p?`Tes Suara AI Sekarang`:`Test AI Voice Now`}</button>

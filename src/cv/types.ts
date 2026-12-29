@@ -33,7 +33,13 @@ export type CameraExerciseId =
   | 'tricep_ext'
   | 'lateral_raise'
   | 'leg_raise'
-  | 'core_hold';
+  | 'core_hold'
+  | 'jumping_jacks'
+  | 'high_knees'
+  | 'glute_bridge'
+  | 'burpee'
+  | 'calf_raise'
+  | 'wall_sit';
 
 export interface FormFault {
   code: string;

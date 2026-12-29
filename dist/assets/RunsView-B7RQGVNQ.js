@@ -1,4 +1,4 @@
-import{n,r,t}from"./gpx-B7IjeHes.js";import{L as e,y as i}from"./index-CgKJ9VWU.js";function a(o,s){let c=s.prescribedToday.run,l=e()===`id`,u=null,d=s.runs.map(r=>`
+import{n,r,t}from"./gpx-B7IjeHes.js";import{L as e,y as i}from"./index-BRhR8Iy2.js";function a(o,s){let c=s.prescribedToday.run,l=e()===`id`,u=null,d=s.runs.map(r=>`
         <tr>
           <td class="tabular">${i(r.dateISO)}</td>
           <td>${i(r.runType.replace(`_`,` `))}</td>

@@ -32,9 +32,9 @@ echo "[2/6] Linking resources & AndroidManifest..."
   --manifest "${SRC_DIR}/AndroidManifest.xml" \
   --java "${GEN_DIR}" \
   --min-sdk-version 26 \
-  --target-sdk-version 35 \
-  --version-code 4 \
-  --version-name "1.3.0" \
+  --target-sdk-version 34 \
+  --version-code 5 \
+  --version-name "1.4.0" \
   -o "${APK_UNALIGNED}" \
   "${RES_DIR}/resources.zip"
 

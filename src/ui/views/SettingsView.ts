@@ -222,8 +222,7 @@ export function renderSettingsView(
 
         <div class="row" style="margin-top:4px">
           <label class="small" style="display:flex;align-items:center;gap:6px"><input id="set-voice" type="checkbox" ${p.voiceEnabled ? 'checked' : ''} /> ${isId ? 'Aktifkan panduan suara AI' : 'Voice coaching enabled'}</label>
-          <label class="small" style="display:flex;align-items:center;gap:6px"><input id="set-debug" type="checkbox" ${p.debugOverlayDefault ? 'checked' : ''} /> ${isId ? 'Overlay debug aktif otomatis' : 'Debug overlay on by default'}</label>
-          <label class="small" style="display:flex;align-items:center;gap:6px"><input id="set-guide" type="checkbox" ${p.targetGuideDefault ? 'checked' : ''} /> ${isId ? 'Panduan pose aktif otomatis' : 'Target form guide on by default'}</label>
+          <label class="small" style="display:flex;align-items:center;gap:6px"><input id="set-guide" type="checkbox" ${p.targetGuideDefault ? 'checked' : ''} /> ${isId ? 'Panduan gerakan aktif otomatis' : 'Target form guide on by default'}</label>
         </div>
         <div class="row">
           <button id="btn-test-voice" type="button" class="btn btn-sm btn-pill">${isId ? 'Tes Suara AI Sekarang' : 'Test AI Voice Now'}</button>

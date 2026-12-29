@@ -10,7 +10,6 @@ import type {
   ExerciseAnalyzer,
   FrameAnalysis,
   NormalizedLandmark,
-  SimulationPreset,
 } from '../../cv/types';
 
 export interface CameraSetCompletion {
@@ -52,37 +51,36 @@ function resolveExerciseGuidance(
   const visId = resolveMovementVisualId(displayName, spec.id);
   const isId = lang === 'id';
 
-  // Dedicated guidance when a specialized cardio, stretch, or forearm exercise shares an underlying biomechanics analyzer
   if (visId === 'jumping_jacks') {
     return {
       stageLabel: isId ? 'Kardio Aerobik' : 'Aerobic Cardio',
       countedRules: isId
-        ? ['Lompat buka kaki selebar bahu sambil angkat kedua tangan di atas kepala', 'Mendarat empuk di ujung kaki dengan ritme stabil']
-        : ['Jump feet shoulder-width while raising both arms overhead', 'Land softly on balls of feet with steady rhythm'],
+        ? ['Lompat buka kedua kaki lebar sambil angkat kedua tangan tinggi di atas kepala', 'Mendarat kembali kaki rapat & tangan turun untuk menghitung 1 rep']
+        : ['Jump feet wide while raising BOTH arms high overhead', 'Jump feet back together & lower arms to complete 1 rep'],
       rejectedRules: isId
-        ? ['Tangan tidak naik melewati bahu', 'Postur membungkuk atau keluar dari bingkai kamera']
-        : ['Arms fail to lift past shoulder height', 'Slouched posture or stepping out of camera frame'],
-      cameraAngle: isId ? 'Menghadap depan penuh' : 'Full front view',
+        ? ['Hanya mengangkat tangan tanpa melompat buka kaki', 'Melompat tanpa mengangkat kedua tangan ke atas kepala', 'Kaki terpotong keluar dari bingkai kamera']
+        : ['Raising arms WITHOUT jumping/opening feet', 'Jumping feet WITHOUT raising both arms overhead', 'Feet cut off from camera frame'],
+      cameraAngle: isId ? 'Menghadap depan penuh (kepala sampai kaki)' : 'Full front view (head to toe)',
       cameraHeight: isId ? 'Setinggi pinggang / dada' : 'Waist to chest height',
-      cameraDistance: '2.2–3.0 m',
-      orientationHint: isId ? 'Pastikan ujung kepala hingga kaki terlihat saat tangan diangkat penuh.' : 'Ensure head-to-toe visibility with arms raised overhead.',
-      disclosure: isId ? 'AI memantau bukaan lengan & kestabilan badan secara real-time di perangkat.' : 'AI tracks arm elevation & torso stability locally on-device.',
+      cameraDistance: '2.4–3.2 m',
+      orientationHint: isId ? 'Mundur secukupnya agar tangan di atas kepala DAN kedua kaki terlihat penuh.' : 'Step back so both overhead hands AND both feet stay fully inside frame.',
+      disclosure: isId ? 'AI memverifikasi KEDUA lengan di atas kepala sekaligus bukaan lompatan kaki.' : 'AI strictly verifies BOTH overhead arm lift and wide leg jump simultaneously.',
     };
   }
   if (visId === 'high_knees' || visId === 'butt_kicks' || visId === 'skater_hop' || visId === 'burpee' || visId === 'mountain_climber') {
     return {
       stageLabel: isId ? 'Kardio & Pembakaran Lemak' : 'Cardio & Fat Burn',
       countedRules: isId
-        ? ['Jaga ritme gerakan penuh dengan kontrol otot inti', 'Pertahankan postur tegak dan pendaratan lembut']
-        : ['Maintain full range of motion with braced core', 'Keep steady tempo and soft controlled landings'],
+        ? ['Angkat lutut bergantian kiri-kanan sampai setinggi pinggul', 'Pertahankan postur tegak / plank rapi dengan ritme stabil']
+        : ['Alternate driving left & right knees cleanly to hip height', 'Maintain upright or crisp plank posture with steady cadence'],
       rejectedRules: isId
-        ? ['Gerakan setengah / terlalu pendek', 'Bahu merosot atau pinggul turun tidak terkontrol']
-        : ['Half-range shortened reps', 'Dropping hips or collapsing posture'],
+        ? ['Langkah dangkal / lutut tidak naik setinggi pinggul', 'Bahu merosot atau melompat tanpa bergantian kaki']
+        : ['Shallow low steps that never reach hip height', 'Collapsing posture or hopping without alternating'],
       cameraAngle: visId === 'mountain_climber' || visId === 'burpee' ? (isId ? 'Tampak samping sejajar matras' : 'Side profile at mat level') : (isId ? 'Tampak depan atau 45°' : 'Front or 45° angle'),
       cameraHeight: visId === 'mountain_climber' ? (isId ? 'Rendah sejajar lantai' : 'Low near floor') : (isId ? 'Setinggi pinggang' : 'Waist height'),
-      cameraDistance: '2.0–2.8 m',
+      cameraDistance: '2.2–2.8 m',
       orientationHint: isId ? 'Posisikan seluruh tubuh di tengah layar kamera.' : 'Keep your entire body centered inside the camera frame.',
-      disclosure: isId ? 'AI memantau ritme, rentang gerak, dan kestabilan postur lokal di perangkat.' : 'AI tracks cadence, range of motion, and alignment locally on-device.',
+      disclosure: isId ? 'AI memantau ritme, ketinggian lutut kiri/kanan, dan kestabilan postur secara lokal.' : 'AI tracks alternating left/right knee drive and posture alignment locally.',
     };
   }
   if (visId === 'wrist_curl') {
@@ -121,7 +119,7 @@ function resolveExerciseGuidance(
       cameraHeight: isId ? 'Sejajar matras / pinggang' : 'Mat or waist height',
       cameraDistance: '2.0–2.5 m',
       orientationHint: isId ? 'Masuk seluruh tubuh ke kamera agar timer tahan berjalan otomatis.' : 'Stay fully visible in frame so the hold timer runs smoothly.',
-      disclosure: isId ? 'Timer AI hanya berjalan saat tubuh berada dalam bingkai dengan postur stabil.' : 'AI hold timer counts only while your body stays aligned in frame.',
+      disclosure: isId ? 'Timer AI hanya berjalan saat tubuh berada di posisi peregangan dengan stabil.' : 'AI hold timer counts only while your body stays aligned in frame.',
     };
   }
 
@@ -138,10 +136,10 @@ function resolveExerciseGuidance(
 }
 
 /**
- * Two-step camera coach implementing the user's explicit rule:
- * 1) "Lead by Example" animated demonstration + form checkpoints first.
- * 2) Active camera tracking (with optional side-by-side target guide, debug overlay,
- *    debug simulation presets, strict fault rejection, voice cues, and manual fallback).
+ * Two-step live AI Camera Coach:
+ * 1) Photorealistic animated demonstration + strict form checkpoints first.
+ * 2) Live on-device camera tracking with real-time joint overlay, strict fault rejection,
+ *    Indonesian/English voice correction, and manual fallback (zero debug simulator or stickmen).
  */
 export class CameraCoachPanel {
   private readonly opts: CameraCoachPanelOptions;
@@ -149,29 +147,20 @@ export class CameraCoachPanel {
   private analyzer: ExerciseAnalyzer;
   private readonly engine = new LocalPoseEngine();
   private mode: 'demo' | 'active' | 'manual' = 'demo';
-  private debugEnabled: boolean;
   private guideEnabled: boolean;
   private demoRaf: number | null = null;
-  private simRaf: number | null = null;
-  private isSimulating = false;
   private latestLandmarks: NormalizedLandmark[] | null = null;
   private latestAnalysis: FrameAnalysis | null = null;
   private cameraError: string | null = null;
   private cameraStatusText = getLang() === 'id' ? 'Siap' : 'Ready';
-  private engineDelegate: 'GPU' | 'CPU' | null = null;
-  private engineRustWasm = false;
-  private latestHas3DWorld = false;
   private videoWidth = 640;
   private videoHeight = 480;
-  private engineFps = 0;
-  private engineInfMs = 0;
   private disposed = false;
 
   constructor(opts: CameraCoachPanelOptions) {
     this.opts = opts;
     this.spec = getCameraExerciseSpec(opts.exerciseId);
     this.analyzer = this.spec.createAnalyzer();
-    this.debugEnabled = opts.debugDefault;
     this.guideEnabled = opts.guideDefault;
     this.render();
   }
@@ -181,11 +170,6 @@ export class CameraCoachPanel {
       cancelAnimationFrame(this.demoRaf);
       this.demoRaf = null;
     }
-    if (this.simRaf !== null) {
-      cancelAnimationFrame(this.simRaf);
-      this.simRaf = null;
-    }
-    this.isSimulating = false;
   }
 
   dispose(): void {
@@ -220,15 +204,15 @@ export class CameraCoachPanel {
         <div class="panel stack-sm">
           <div class="row-between">
             <div>
-              <div class="kicker">${isId ? 'Langkah 1 dari 2 — Contoh Gerakan' : 'Step 1 of 2 — Lead by Example'} (${escapeHtml(g.stageLabel)})</div>
-              <h2>${escapeHtml(displayName)} — ${isId ? 'Panduan Form Benar' : 'Target Form Demonstration'}</h2>
+              <div class="kicker">${isId ? 'Panduan Gerakan' : 'Form Guide'} • ${escapeHtml(g.stageLabel)}</div>
+              <h2>${escapeHtml(displayName)}</h2>
             </div>
             <div class="muted small tabular">Target: ${escapeHtml(this.opts.targetRepsLabel)}</div>
           </div>
           <p class="small muted">${
             isId
-              ? 'Perhatikan contoh gerakan sebelum mulai. Repetisi yang kurang dalam atau salah postur tidak akan dihitung dan akan diberi koreksi suara AI.'
-              : 'Watch one clean rep before we count yours. Reps with incomplete depth or a major form error will not be counted and will trigger a voice correction.'
+              ? 'Perhatikan contoh gerakan sebelum mulai. AI hanya menghitung repetisi yang penuh dan benar, lalu langsung memberi koreksi suara jika postur salah.'
+              : 'Watch one clean rep first. AI counts only full-range valid reps and gives immediate voice corrections for posture faults.'
           }</p>
 
           <div class="demo-canvas-wrap">
@@ -236,20 +220,20 @@ export class CameraCoachPanel {
           </div>
 
           <div class="row">
-            <button id="btn-start-camera-set" class="btn btn-primary" style="flex:1">${isId ? 'Mulai Kamera AI' : 'Start Camera Set'}</button>
+            <button id="btn-start-camera-set" class="btn btn-primary" style="flex:1">${isId ? 'Mulai Kamera AI' : 'Start AI Camera'}</button>
             <button id="btn-demo-manual" class="btn">${isId ? 'Catat Manual' : 'Log Manually'}</button>
             ${this.opts.onCancel ? `<button id="btn-demo-cancel" class="btn">${isId ? 'Kembali' : 'Back'}</button>` : ''}
           </div>
 
           <div class="grid-2">
             <div class="panel-alt stack-sm">
-              <h3>${isId ? 'Form yang Dihitung' : 'Counted Form Rules'}</h3>
+              <h3>${isId ? 'Dihitung Benar' : 'Counted Form Rules'}</h3>
               <ul class="clean-list">
                 ${g.countedRules.map((r) => `<li>${escapeHtml(r)}</li>`).join('')}
               </ul>
             </div>
             <div class="panel-alt stack-sm">
-              <h3>${isId ? 'Tidak Dihitung (Kesalahan)' : 'Not Counted (Major Faults)'}</h3>
+              <h3>${isId ? 'Tidak Dihitung' : 'Not Counted (Faults)'}</h3>
               <ul class="clean-list">
                 ${g.rejectedRules.map((r) => `<li>${escapeHtml(r)}</li>`).join('')}
               </ul>
@@ -265,10 +249,6 @@ export class CameraCoachPanel {
             </div>
             <p class="small muted" style="margin-top:6px;margin-bottom:0">${escapeHtml(g.orientationHint)}</p>
           </div>
-
-          <p class="disclosure-note" style="margin:0">
-            <strong>${isId ? 'Catatan AI Kamera' : 'Camera Note'}:</strong> ${escapeHtml(g.disclosure)}
-          </p>
         </div>
       </div>
     `;
@@ -325,12 +305,12 @@ export class CameraCoachPanel {
     const displayName = this.opts.exerciseTitle ?? s.name;
     this.opts.container.innerHTML = `
       <div class="panel stack-sm">
-        <div class="kicker">${isId ? 'Catat Manual' : 'Manual Fallback'} — ${escapeHtml(displayName)}</div>
+        <div class="kicker">${isId ? 'Catat Manual' : 'Manual Fallback'} • ${escapeHtml(displayName)}</div>
         <h2>${isId ? 'Catat Set Secara Manual' : 'Log Set Manually'}</h2>
         <p class="small muted">${
           isId
-            ? 'Gunakan pencatatan manual bila pencahayaan ruangan, jarak kamera, atau izin kamera belum memungkinkan.'
-            : 'Use manual logging when room lighting, framing distance, or camera permissions prevent reliable pose tracking.'
+            ? 'Gunakan pencatatan manual bila pencahayaan ruangan atau jarak kamera belum memungkinkan.'
+            : 'Use manual logging when room lighting or framing distance prevents camera tracking.'
         }</p>
         <div class="grid-2">
           <div class="field">
@@ -378,7 +358,6 @@ export class CameraCoachPanel {
     const isId = lang === 'id';
     const displayName = this.opts.exerciseTitle ?? s.name;
     const g = resolveExerciseGuidance(displayName, s, lang);
-    const presets = s.getSimulationPresets();
 
     this.opts.container.innerHTML = `
       <div class="stack">
@@ -391,8 +370,7 @@ export class CameraCoachPanel {
             <button id="btn-flip-cam" class="btn btn-sm">${isId ? 'Balik Kamera' : 'Flip Camera'}</button>
             <button id="btn-toggle-guide" class="btn btn-sm ${this.guideEnabled ? 'btn-active' : ''}">${isId ? 'Panduan' : 'Guide'}: ${this.guideEnabled ? (isId ? 'Aktif' : 'On') : (isId ? 'Mati' : 'Off')}</button>
             <button id="btn-toggle-voice" class="btn btn-sm ${this.opts.voiceCoach.isEnabled() ? 'btn-active' : ''}">${isId ? 'Suara AI' : 'Voice'}: ${this.opts.voiceCoach.isEnabled() ? (isId ? 'Aktif' : 'On') : (isId ? 'Mati' : 'Off')}</button>
-            <button id="btn-toggle-debug" class="btn btn-sm ${this.debugEnabled ? 'btn-active' : ''}">Debug: ${this.debugEnabled ? 'On' : 'Off'}</button>
-            <button id="btn-toggle-demo" class="btn btn-sm">${isId ? 'Lihat Demo' : 'Watch Demo'}</button>
+            <button id="btn-toggle-demo" class="btn btn-sm">${isId ? 'Lihat Contoh' : 'Watch Demo'}</button>
           </div>
         </div>
 
@@ -412,22 +390,6 @@ export class CameraCoachPanel {
               <button id="btn-finish-set" class="btn btn-primary" style="flex:1">${isId ? 'Simpan Set' : 'Save Set'}</button>
               <button id="btn-switch-manual" class="btn">${isId ? 'Catat Manual' : 'Log Manually'}</button>
             </div>
-
-            <div id="debug-sim-panel" class="panel-alt stack-sm" style="${this.debugEnabled ? '' : 'display:none'}">
-              <div class="row-between">
-                <h3>${isId ? 'Simulator Form (Debug)' : 'Debug Form Simulator'}</h3>
-                <span class="small muted">${isId ? 'Uji mesin analisis AI' : 'Runs exact analyzer state machine'}</span>
-              </div>
-              <div class="sim-row">
-                ${presets
-                  .map(
-                    (p) =>
-                      `<button class="btn btn-sm" data-sim-id="${escapeHtml(p.id)}" title="${escapeHtml(p.description)}">${escapeHtml(p.label)}</button>`,
-                  )
-                  .join('')}
-                <button id="btn-sim-reset" class="btn btn-sm">${isId ? 'Reset Rep' : 'Reset Reps'}</button>
-              </div>
-            </div>
           </div>
 
           <div class="stack-sm coach-readout-col">
@@ -441,7 +403,7 @@ export class CameraCoachPanel {
                 <div class="rep-cue-box">
                   <div id="rep-target-line" class="rep-target-line">Target: ${escapeHtml(this.opts.targetRepsLabel)}</div>
                   <div id="cue-banner" class="cue-banner">${isId ? 'SIAP' : 'STAND BY'}</div>
-                  <div id="cue-sub" class="cue-sub">${isId ? 'Menyiapkan model AI Pose 3D...' : 'Initializing Full 3D pose model...'}</div>
+                  <div id="cue-sub" class="cue-sub">${isId ? 'Menyiapkan kamera AI Postur...' : 'Initializing AI Posture camera...'}</div>
                 </div>
               </div>
               <div class="rejected-strip">
@@ -462,7 +424,6 @@ export class CameraCoachPanel {
       </div>
     `;
 
-    // Bind controls
     this.opts.container.querySelector('#btn-toggle-demo')?.addEventListener('click', () => {
       this.mode = 'demo';
       this.render();
@@ -475,16 +436,6 @@ export class CameraCoachPanel {
       btn.classList.toggle('btn-active', this.guideEnabled);
       const wrap = this.opts.container.querySelector<HTMLElement>('#guide-pip-wrap');
       if (wrap) wrap.style.display = this.guideEnabled ? '' : 'none';
-    });
-
-    this.opts.container.querySelector('#btn-toggle-debug')?.addEventListener('click', (e) => {
-      this.debugEnabled = !this.debugEnabled;
-      const btn = e.currentTarget as HTMLButtonElement;
-      btn.textContent = `Debug: ${this.debugEnabled ? 'On' : 'Off'}`;
-      btn.classList.toggle('btn-active', this.debugEnabled);
-      const simPanel = this.opts.container.querySelector<HTMLElement>('#debug-sim-panel');
-      if (simPanel) simPanel.style.display = this.debugEnabled ? '' : 'none';
-      this.paintOverlay(this.isSimulating);
     });
 
     this.opts.container.querySelector('#btn-toggle-voice')?.addEventListener('click', (e) => {
@@ -503,7 +454,6 @@ export class CameraCoachPanel {
     });
 
     this.opts.container.querySelector('#btn-flip-cam')?.addEventListener('click', () => {
-      this.stopSimLoop();
       void this.engine.flipCamera().then(() => {
         const video = this.opts.container.querySelector<HTMLVideoElement>('#coach-video');
         if (video) video.classList.toggle('mirrored', this.engine.getFacingMode() === 'user');
@@ -528,27 +478,8 @@ export class CameraCoachPanel {
       });
     });
 
-    this.opts.container.querySelector('#btn-sim-reset')?.addEventListener('click', () => {
-      this.stopSimLoop();
-      this.analyzer.reset();
-      this.latestAnalysis = null;
-      this.latestLandmarks = null;
-      this.updateReadoutDOM(null);
-      this.paintOverlay(true);
-    });
-
-    for (const btn of this.opts.container.querySelectorAll<HTMLButtonElement>('[data-sim-id]')) {
-      btn.addEventListener('click', () => {
-        const presetId = btn.dataset['simId'];
-        const preset = presets.find((p) => p.id === presetId);
-        if (preset) this.runSimulation(preset);
-      });
-    }
-
-    // Start side-by-side target form pacer loop
     this.startGuidePipLoop();
 
-    // Start camera pose engine
     const videoEl = this.opts.container.querySelector<HTMLVideoElement>('#coach-video');
     if (videoEl) {
       videoEl.classList.toggle('mirrored', this.spec.recommendedFacing === 'user');
@@ -557,21 +488,17 @@ export class CameraCoachPanel {
         facingMode: this.spec.recommendedFacing,
         onState: (state) => {
           if (this.disposed || this.mode !== 'active') return;
-          this.engineDelegate = state.delegate;
-          this.engineRustWasm = state.rustWasm;
-          this.engineFps = state.fps;
-          this.engineInfMs = state.inferenceMs;
           const statusEl = this.opts.container.querySelector('#cam-status-line');
           const errEl = this.opts.container.querySelector<HTMLElement>('#cam-error-box');
           if (state.status === 'loading_model') {
-            this.cameraStatusText = 'Loading bundled MediaPipe Full Pose model + Rust WASM...';
+            this.cameraStatusText = isId ? 'Memuat AI Postur 3D...' : 'Loading AI Pose 3D...';
           } else if (state.status === 'starting_camera') {
-            this.cameraStatusText = 'Requesting camera permission...';
+            this.cameraStatusText = isId ? 'Membuka kamera...' : 'Starting camera...';
           } else if (state.status === 'running') {
-            this.cameraStatusText = `Camera live — Full 3D (${state.delegate ?? 'CPU'} + ${state.rustWasm ? 'Rust WASM' : 'JS'})`;
+            this.cameraStatusText = isId ? 'AI Postur Aktif' : 'AI Posture Live';
             this.cameraError = null;
           } else if (state.status === 'error') {
-            this.cameraStatusText = 'Camera unavailable — Debug Simulator or Manual Log ready';
+            this.cameraStatusText = isId ? 'Kamera tidak tersedia — gunakan Catat Manual' : 'Camera unavailable — use Manual Log';
             this.cameraError = state.errorMessage;
           }
           if (statusEl) statusEl.textContent = this.cameraStatusText;
@@ -584,16 +511,11 @@ export class CameraCoachPanel {
             }
           }
         },
-        onLandmarks: (landmarks, worldLandmarks, timestampMs, width, height, stats) => {
-          if (this.disposed || this.mode !== 'active' || this.isSimulating) return;
-          this.engineFps = stats.fps;
-          this.engineInfMs = stats.inferenceMs;
-          this.engineDelegate = stats.delegate;
-          this.engineRustWasm = stats.rustWasm;
+        onLandmarks: (landmarks, worldLandmarks, timestampMs, width, height) => {
+          if (this.disposed || this.mode !== 'active') return;
           this.videoWidth = width;
           this.videoHeight = height;
           this.latestLandmarks = landmarks;
-          this.latestHas3DWorld = Boolean(worldLandmarks && worldLandmarks.length >= 33);
           const analysis = this.analyzer.update(
             landmarks,
             timestampMs,
@@ -603,7 +525,7 @@ export class CameraCoachPanel {
           );
           this.latestAnalysis = analysis;
           this.updateReadoutDOM(analysis);
-          this.paintOverlay(false);
+          this.paintOverlay();
           if (analysis.voiceCue) {
             this.opts.voiceCoach.announce(analysis.voiceCue, Date.now());
           } else if (analysis.activeFaults.length > 0) {
@@ -640,68 +562,8 @@ export class CameraCoachPanel {
     this.demoRaf = requestAnimationFrame(tick);
   }
 
-  private stopSimLoop(): void {
-    if (this.simRaf !== null) {
-      cancelAnimationFrame(this.simRaf);
-      this.simRaf = null;
-    }
-    this.isSimulating = false;
-  }
-
-  private runSimulation(preset: SimulationPreset): void {
-    this.opts.voiceCoach.unlock();
-    this.stopSimLoop();
-    this.isSimulating = true;
-
-    // Seed calibration lockout frames first (~650 ms synthetic standing) so the analyzer transitions cleanly to LOCKOUT
-    const seedMs = 650;
-    const baseTime = performance.now();
-    const startFrame = preset.frameAt(0);
-    for (let dt = 0; dt <= seedMs; dt += 50) {
-      this.latestAnalysis = this.analyzer.update(startFrame, baseTime + dt, 640, 640);
-    }
-    this.latestLandmarks = startFrame;
-    this.updateReadoutDOM(this.latestAnalysis);
-    this.paintOverlay(true);
-
-    const animStart = performance.now();
-    let simTs = baseTime + seedMs + 33;
-    const tick = (now: number) => {
-      if (this.disposed || this.mode !== 'active' || !this.isSimulating) return;
-      const elapsed = now - animStart;
-      const t = Math.min(1, elapsed / preset.durationMs);
-      const frame = preset.frameAt(t);
-      simTs += 33;
-      const analysis = this.analyzer.update(frame, simTs, 640, 640);
-      this.latestLandmarks = frame;
-      this.latestAnalysis = analysis;
-      this.engineFps = 30;
-      this.engineInfMs = 1.2;
-      this.updateReadoutDOM(analysis);
-      this.paintOverlay(true);
-      if (analysis.voiceCue) {
-        this.opts.voiceCoach.announce(analysis.voiceCue, Date.now());
-      } else if (analysis.activeFaults.length > 0) {
-        const fault = analysis.activeFaults[0]!;
-        this.opts.voiceCoach.announce(
-          {
-            key: `live_fault_${fault.code}`,
-            priority: 'correction',
-            text: fault.voiceCue,
-          },
-          Date.now(),
-        );
-      }
-      if (t < 1) {
-        this.simRaf = requestAnimationFrame(tick);
-      } else {
-        this.simRaf = null;
-      }
-    };
-    this.simRaf = requestAnimationFrame(tick);
-  }
-
   private updateReadoutDOM(a: FrameAnalysis | null): void {
+    const isId = getLang() === 'id';
     const numEl = this.opts.container.querySelector('#rep-count-num');
     const cardEl = this.opts.container.querySelector('#rep-readout-card');
     const cueEl = this.opts.container.querySelector('#cue-banner');
@@ -714,10 +576,10 @@ export class CameraCoachPanel {
 
     if (!a) {
       if (numEl) numEl.textContent = '0';
-      if (cueEl) cueEl.textContent = 'STAND BY';
-      if (subEl) subEl.textContent = 'Waiting for pose frame or simulation';
-      if (rejEl) rejEl.textContent = 'Uncounted faults: 0';
-      if (phaseEl) phaseEl.textContent = 'PHASE: SETUP';
+      if (cueEl) cueEl.textContent = isId ? 'SIAP' : 'STAND BY';
+      if (subEl) subEl.textContent = isId ? 'Masuk seluruh tubuh ke kamera' : 'Step fully into camera view';
+      if (rejEl) rejEl.textContent = isId ? 'Kesalahan tidak dihitung: 0' : 'Uncounted faults: 0';
+      if (phaseEl) phaseEl.textContent = isId ? 'FASE: PERSIAPAN' : 'PHASE: SETUP';
       if (cardEl) cardEl.classList.remove('state-fault');
       return;
     }
@@ -726,19 +588,18 @@ export class CameraCoachPanel {
     if (legEl) {
       legEl.textContent =
         a.leftReps !== undefined && a.rightReps !== undefined
-          ? `Left: ${a.leftReps}  |  Right: ${a.rightReps}`
+          ? `${isId ? 'Kiri' : 'Left'}: ${a.leftReps}  |  ${isId ? 'Kanan' : 'Right'}: ${a.rightReps}`
           : '';
     }
     if (cueEl) cueEl.textContent = translateBanner(a.cueBanner);
     if (subEl) subEl.textContent = a.subCue;
     if (rejEl) {
-      rejEl.textContent =
-        getLang() === 'id'
-          ? `Kesalahan tidak dihitung: ${a.rejectedReps}`
-          : `Uncounted faults: ${a.rejectedReps}`;
+      rejEl.textContent = isId
+        ? `Kesalahan tidak dihitung: ${a.rejectedReps}`
+        : `Uncounted faults: ${a.rejectedReps}`;
     }
-    if (phaseEl) phaseEl.textContent = `PHASE: ${a.phase}`;
-    if (angEl) angEl.textContent = `${a.primaryAngleLabel} ${a.primaryAngleDeg} deg`;
+    if (phaseEl) phaseEl.textContent = `${isId ? 'FASE' : 'PHASE'}: ${a.phase}`;
+    if (angEl) angEl.textContent = `${a.primaryAngleLabel} ${Math.round(a.primaryAngleDeg)}°`;
     if (sideEl) sideEl.textContent = a.detectedSide.toUpperCase();
 
     const isFault =
@@ -746,7 +607,7 @@ export class CameraCoachPanel {
     if (cardEl) cardEl.classList.toggle('state-fault', isFault);
   }
 
-  private paintOverlay(isSimulation: boolean): void {
+  private paintOverlay(): void {
     const canvas = this.opts.container.querySelector<HTMLCanvasElement>('#coach-overlay');
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -764,18 +625,11 @@ export class CameraCoachPanel {
       ctx,
       width: w,
       height: h,
-      videoWidth: isSimulation ? 640 : this.videoWidth,
-      videoHeight: isSimulation ? 640 : this.videoHeight,
+      videoWidth: this.videoWidth,
+      videoHeight: this.videoHeight,
       landmarks: this.latestLandmarks,
       analysis: this.latestAnalysis,
-      mirrorX: !isSimulation && this.engine.getFacingMode() === 'user',
-      debugEnabled: this.debugEnabled,
-      fps: this.engineFps,
-      inferenceMs: this.engineInfMs,
-      delegate: this.engineDelegate,
-      rustWasm: this.engineRustWasm,
-      has3DWorld: !isSimulation && this.latestHas3DWorld,
-      isSimulation,
+      mirrorX: this.engine.getFacingMode() === 'user',
     });
   }
 }

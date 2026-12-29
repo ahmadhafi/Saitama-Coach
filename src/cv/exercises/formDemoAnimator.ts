@@ -199,12 +199,27 @@ export function demoPoseAt(id: CameraExerciseId, cycleT: number): DemoFrameState
         highlightJoints: [LM.RIGHT_HIP, LM.RIGHT_KNEE],
       };
     }
-    case 'core_hold': {
+    case 'core_hold':
+    case 'wall_sit': {
       const pose = buildPushupPose({ progress: 0, depth: 1.0 });
       return {
         pose,
         phaseLabel: 'HOLD STEADY',
-        cueText: cue('Tahan garis lurus — AI menghitung detik saat postur benar', 'Hold straight alignment — timer counts clean posture'),
+        cueText: cue('Tahan postur stabil — AI menghitung detik saat posisi benar', 'Hold steady posture — timer counts clean form'),
+        highlightJoints: [LM.RIGHT_SHOULDER, LM.RIGHT_HIP, LM.RIGHT_ANKLE],
+      };
+    }
+    case 'jumping_jacks':
+    case 'high_knees':
+    case 'glute_bridge':
+    case 'burpee':
+    case 'calf_raise':
+    default: {
+      const pose = buildOhpPose({ progress, heightRatio: 0.9 });
+      return {
+        pose,
+        phaseLabel,
+        cueText: cue('Lakukan gerakan penuh dengan kontrol & ritme stabil', 'Complete full range of motion with steady control'),
         highlightJoints: [LM.RIGHT_SHOULDER, LM.RIGHT_HIP, LM.RIGHT_ANKLE],
       };
     }

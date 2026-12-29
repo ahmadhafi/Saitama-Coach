@@ -15,7 +15,7 @@ import {
 
 describe('3D Sprite Assets, Expanded Home Programs & Indonesian Coaching', () => {
   it('resolves a 3D sprite URL for every AI camera exercise family', () => {
-    expect(CAMERA_EXERCISE_ORDER.length).toBe(14);
+    expect(CAMERA_EXERCISE_ORDER.length).toBe(20);
     for (const id of CAMERA_EXERCISE_ORDER) {
       expect(getSpriteUrl(id)).toContain(`sprites/${id}.jpg`);
     }

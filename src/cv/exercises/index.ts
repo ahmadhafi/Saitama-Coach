@@ -6,6 +6,14 @@ import { RDL_SPEC } from './rdl';
 import { SITUP_SPEC } from './situp';
 import { GOBLET_SQUAT_SPEC, SQUAT_SPEC } from './squat';
 import {
+  BURPEE_SPEC,
+  CALF_RAISE_SPEC,
+  GLUTE_BRIDGE_SPEC,
+  HIGH_KNEES_SPEC,
+  JUMPING_JACKS_SPEC,
+  WALL_SIT_SPEC,
+} from './strictAnalyzers';
+import {
   CORE_HOLD_SPEC,
   CURL_SPEC,
   FLOOR_PRESS_SPEC,
@@ -30,6 +38,12 @@ export const CAMERA_EXERCISE_SPECS: Record<CameraExerciseId, CameraExerciseSpec>
   lateral_raise: LATERAL_RAISE_SPEC,
   leg_raise: LEG_RAISE_SPEC,
   core_hold: CORE_HOLD_SPEC,
+  jumping_jacks: JUMPING_JACKS_SPEC,
+  high_knees: HIGH_KNEES_SPEC,
+  glute_bridge: GLUTE_BRIDGE_SPEC,
+  burpee: BURPEE_SPEC,
+  calf_raise: CALF_RAISE_SPEC,
+  wall_sit: WALL_SIT_SPEC,
 };
 
 export const CAMERA_EXERCISE_ORDER: ReadonlyArray<CameraExerciseId> = [
@@ -47,6 +61,12 @@ export const CAMERA_EXERCISE_ORDER: ReadonlyArray<CameraExerciseId> = [
   'lateral_raise',
   'leg_raise',
   'core_hold',
+  'jumping_jacks',
+  'high_knees',
+  'glute_bridge',
+  'burpee',
+  'calf_raise',
+  'wall_sit',
 ];
 
 export function getCameraExerciseSpec(id: CameraExerciseId): CameraExerciseSpec {

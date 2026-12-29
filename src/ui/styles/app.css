@@ -2713,4 +2713,818 @@ body.modal-open {
   padding: 8px 11px;
 }
 
+/* ============================================================================
+   SAITAMA COACH SIGNATURE UI/UX (Clean Editorial Home Workout + Saitama Identity)
+   ============================================================================ */
+.top-bar {
+  background: var(--bg);
+  border-bottom: none;
+}
+
+.top-bar-inner {
+  padding: 12px 16px 8px;
+}
+
+.brand-lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  color: var(--ink);
+}
+
+.brand-spark {
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #1e62ff, #ff5630);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 900;
+  box-shadow: 0 2px 8px rgba(30, 98, 255, 0.28);
+}
+
+.brand-name {
+  font-size: 17px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  color: var(--ink);
+}
+
+.header-flame-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  background: rgba(255, 86, 48, 0.11);
+  color: var(--flame);
+  font-size: 13px;
+  font-weight: 800;
+  padding: 5px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.header-gold-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  background: linear-gradient(135deg, #fde68a, #fbbf24);
+  color: #78350f;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  padding: 5px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(245, 158, 11, 0.22);
+}
+
+.header-icon-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: none;
+  background: var(--surface);
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+}
+
+/* Refine global panels to borderless pure-white floating cards in Light mode */
+.panel {
+  border-color: transparent;
+  box-shadow: var(--shadow-sm);
+  border-radius: var(--radius);
+}
+
+:root[data-theme='dark'] .panel {
+  border-color: var(--border);
+}
+
+.hw2-home {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-bottom: 12px;
+}
+
+/* 1. Pill Search Bar */
+.hw2-search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #eaeef5;
+  border-radius: 999px;
+  padding: 10px 15px;
+}
+
+:root[data-theme='dark'] .hw2-search-wrap {
+  background: #171d29;
+  border: 1px solid var(--border);
+}
+
+.hw2-search-ico {
+  color: var(--ink-muted);
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.hw2-search-input {
+  width: 100%;
+  border: none;
+  background: transparent;
+  outline: none;
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.hw2-search-input::placeholder {
+  color: var(--ink-muted);
+}
+
+.hw2-advisory-pill {
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 9px 13px;
+  border-radius: 13px;
+  line-height: 1.4;
+}
+
+/* 2. Floating Pure-White Card Base */
+.hw2-card {
+  background: var(--surface);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  border: 1px solid transparent;
+}
+
+:root[data-theme='dark'] .hw2-card {
+  border-color: var(--border);
+}
+
+.hw2-goal-card {
+  padding: 15px 16px 16px;
+}
+
+.hw2-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.hw2-card-title {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.hw2-goal-edit {
+  display: inline-flex;
+  align-items: center;
+  border: none;
+  background: transparent;
+  padding: 2px 4px;
+  font-size: 14.5px;
+  font-weight: 800;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.hw2-goal-num {
+  color: var(--accent);
+}
+
+.hw2-day-row {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.hw2-day-item {
+  display: flex;
+  justify-content: center;
+}
+
+.hw2-day-circle {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.hw2-day-circle.is-today {
+  border: 2px solid var(--accent);
+  color: var(--accent);
+  font-weight: 800;
+  background: var(--accent-soft);
+}
+
+.hw2-day-circle.is-done {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+
+/* Section Headers */
+.hw2-section {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.hw2-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.hw2-sec-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+
+.hw2-more-link {
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+/* 3. Swipeable Challenge Carousel (Screenshot 2 Hero Cards) */
+.hw2-ch-carousel {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  padding-bottom: 4px;
+  margin-right: -14px;
+  padding-right: 14px;
+}
+
+.hw2-ch-carousel::-webkit-scrollbar {
+  display: none;
+}
+
+.hw2-ch-card {
+  position: relative;
+  flex: 0 0 88%;
+  max-width: 350px;
+  min-height: 204px;
+  border-radius: 20px;
+  overflow: hidden;
+  scroll-snap-align: start;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  box-shadow: var(--shadow-md);
+}
+
+.hw2-ch-photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: right center;
+}
+
+.hw2-ch-grad {
+  position: absolute;
+  inset: 0;
+}
+
+.hw-ch-teal .hw2-ch-grad {
+  background: linear-gradient(108deg, rgba(0, 168, 198, 0.96) 0%, rgba(15, 118, 224, 0.86) 56%, rgba(8, 51, 108, 0.32) 100%);
+}
+
+.hw-ch-flame .hw2-ch-grad {
+  background: linear-gradient(108deg, rgba(234, 88, 12, 0.95) 0%, rgba(190, 24, 93, 0.84) 58%, rgba(76, 29, 149, 0.35) 100%);
+}
+
+.hw-ch-cobalt .hw2-ch-grad {
+  background: linear-gradient(108deg, rgba(29, 78, 216, 0.96) 0%, rgba(30, 58, 138, 0.86) 58%, rgba(15, 23, 42, 0.35) 100%);
+}
+
+.hw-ch-emerald .hw2-ch-grad {
+  background: linear-gradient(108deg, rgba(5, 150, 105, 0.96) 0%, rgba(13, 148, 136, 0.85) 58%, rgba(6, 78, 59, 0.35) 100%);
+}
+
+.hw2-ch-content {
+  position: relative;
+  z-index: 2;
+  padding: 18px 18px 16px;
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.hw2-ch-kicker {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.92;
+  max-width: 72%;
+}
+
+.hw2-ch-day {
+  font-size: 32px;
+  font-weight: 900;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+}
+
+.hw2-ch-prog-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  opacity: 0.94;
+}
+
+.hw2-ch-bar {
+  flex: 1;
+  max-width: 150px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.32);
+  overflow: hidden;
+}
+
+.hw2-ch-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: #ffffff;
+}
+
+.hw2-ch-cta {
+  margin-top: 6px;
+  width: 100%;
+  border: none;
+  background: #ffffff;
+  color: #0f172a;
+  border-radius: 999px;
+  padding: 11px 16px;
+  font-size: 13.5px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.14);
+}
+
+.hw2-ch-play {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 4. Body Focus Pills + 3-Level List Rows + Lightning Bolts */
+.hw2-pill-strip {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px 0;
+}
+
+.hw2-pill-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.hw2-focus-pill {
+  flex-shrink: 0;
+  border: 1.5px solid transparent;
+  background: var(--surface);
+  color: var(--ink-muted);
+  border-radius: 999px;
+  padding: 7px 15px;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+}
+
+.hw2-focus-pill.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.hw2-list-card {
+  padding: 6px 12px;
+  display: flex;
+  flex-direction: column;
+}
+
+.hw2-prog-row {
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 10px 0;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  text-align: left;
+  cursor: pointer;
+  color: var(--ink);
+}
+
+.hw2-prog-row + .hw2-prog-row {
+  border-top: 1px solid var(--border);
+}
+
+.hw2-prog-thumb {
+  width: 84px;
+  height: 66px;
+  border-radius: 13px;
+  object-fit: cover;
+  flex-shrink: 0;
+  background: var(--surface-alt);
+}
+
+.hw2-prog-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.hw2-prog-title {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--ink);
+  line-height: 1.25;
+}
+
+.hw2-prog-meta {
+  font-size: 12.5px;
+  color: var(--ink-muted);
+  font-weight: 500;
+}
+
+.hw-bolts {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 2px;
+}
+
+.hw-bolt {
+  color: #cbd5e1;
+  display: inline-flex;
+}
+
+:root[data-theme='dark'] .hw-bolt {
+  color: #334155;
+}
+
+.hw-bolt.is-on {
+  color: var(--accent);
+}
+
+/* 2-Row Quick Filter Tags (Screenshot 2) */
+.hw2-quick-tags {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.hw2-qtag {
+  border: 1.5px solid transparent;
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 12px;
+  padding: 9px 8px;
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hw2-qtag.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* 5. Custom Workout Gradient Banner */
+.hw2-custom-banner {
+  border-radius: 20px;
+  padding: 20px 20px;
+  background: linear-gradient(125deg, #165dff 0%, #2563eb 58%, #38bdf8 100%);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  box-shadow: 0 8px 22px rgba(22, 93, 255, 0.24);
+}
+
+.hw2-custom-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.hw2-custom-title {
+  font-size: 20px;
+  font-weight: 900;
+  line-height: 1.15;
+  white-space: pre-line;
+  letter-spacing: -0.01em;
+}
+
+.hw2-white-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: #ffffff;
+  color: #165dff;
+  font-size: 13px;
+  font-weight: 900;
+  padding: 8px 20px;
+  border-radius: 999px;
+  cursor: pointer;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.12);
+}
+
+.hw2-translucent-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+  padding: 8px 16px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.hw2-glass-badge {
+  width: 62px;
+  height: 62px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform: rotate(-8deg);
+}
+
+/* 6. Recommended Daily Fuel Banner */
+.hw2-fuel-banner {
+  border-radius: 20px;
+  padding: 18px 18px;
+  background: linear-gradient(125deg, #0ea5e9 0%, #2563eb 64%, #4f46e5 100%);
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 8px 20px rgba(14, 165, 233, 0.22);
+}
+
+.hw2-fuel-title {
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+}
+
+.hw2-fuel-sub {
+  margin-top: 4px;
+  font-size: 13px;
+  opacity: 0.94;
+}
+
+.hw2-fuel-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* 7. Just For You Horizontal Cards */
+.hw2-jfy-scroll {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(2, auto);
+  grid-auto-columns: minmax(250px, 80%);
+  gap: 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 4px;
+}
+
+.hw2-jfy-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.hw2-jfy-card {
+  border: none;
+  background: var(--surface);
+  border-radius: 16px;
+  padding: 9px 10px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  color: var(--ink);
+}
+
+.hw2-jfy-thumb {
+  width: 68px;
+  height: 58px;
+  border-radius: 12px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.hw2-jfy-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+/* 8. Stretch & Warm Up Photo Overlay Cards */
+.hw2-stretch-scroll {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 4px;
+}
+
+.hw2-stretch-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.hw2-stretch-card {
+  position: relative;
+  flex: 0 0 176px;
+  height: 108px;
+  border-radius: 16px;
+  overflow: hidden;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+  box-shadow: var(--shadow-sm);
+}
+
+.hw2-stretch-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.hw2-stretch-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.05) 35%, rgba(15, 23, 42, 0.8) 100%);
+}
+
+.hw2-stretch-title {
+  position: absolute;
+  left: 11px;
+  right: 11px;
+  bottom: 10px;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+/* 9. Popular Goals Circular Arrow & Footer */
+.hw2-circle-go {
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  border: none;
+  background: var(--ink);
+  color: var(--surface);
+  font-size: 14px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.hw2-card-foot-more {
+  border: none;
+  border-top: 1px solid var(--border);
+  background: transparent;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 700;
+  padding: 11px 4px 6px;
+  text-align: right;
+  cursor: pointer;
+}
+
+/* 10. Explore More Dark Editorial Banner */
+.hw2-explore-banner {
+  position: relative;
+  border-radius: 20px;
+  overflow: hidden;
+  min-height: 92px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  box-shadow: var(--shadow-md);
+}
+
+.hw2-explore-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.hw2-explore-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(95deg, rgba(11, 14, 20, 0.88) 0%, rgba(11, 14, 20, 0.52) 100%);
+}
+
+.hw2-explore-inner {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  padding: 18px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.hw2-explore-title {
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.25;
+  white-space: pre-line;
+}
+
+
 

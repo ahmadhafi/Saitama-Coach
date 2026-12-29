@@ -3,20 +3,27 @@ import type { CameraExerciseId } from '../../cv/types';
 import { CameraCoachPanel } from '../components/CameraCoachPanel';
 import type { AppContext } from '../context';
 
+import { getLang } from '../../i18n/translations';
+
 export class PracticeViewController {
   private panel: CameraCoachPanel | null = null;
-  private selectedId: CameraExerciseId = 'squat';
+  private selectedId: CameraExerciseId = 'jumping_jacks';
 
   render(container: HTMLElement, ctx: AppContext): void {
     this.dispose();
+    const isId = getLang() === 'id';
     const specs = CAMERA_EXERCISE_ORDER.map((id) => getCameraExerciseSpec(id));
 
     container.innerHTML = `
       <div class="stack">
         <div class="panel stack-sm">
-          <div class="kicker">Camera Form Coach (All 7 Exercises)</div>
-          <h1>Practice & Test Camera Analysis</h1>
-          <p class="small muted">Every exercise demonstrates textbook form first, then strictly counts only full-range reps without major errors. Toggle Debug: On to inspect joint angles, FPS, state transitions, and simulator triggers.</p>
+          <div class="kicker">${isId ? `Pelatih Kamera AI (${specs.length} Gerakan)` : `AI Camera Form Coach (${specs.length} Movements)`}</div>
+          <h1 style="margin:0">${isId ? 'Latihan & Uji Postur Kamera AI' : 'Practice AI Posture Analysis'}</h1>
+          <p class="small muted" style="margin:0">${
+            isId
+              ? 'Setiap gerakan menampilkan contoh postur benar terlebih dahulu, lalu AI hanya menghitung repetisi penuh yang akurat dan memberi koreksi suara instan bila postur salah.'
+              : 'Every movement demonstrates clean form first, then strictly counts only full-range valid reps with instant voice corrections.'
+          }</p>
           <div class="scroll-strip">
             ${specs
               .map(

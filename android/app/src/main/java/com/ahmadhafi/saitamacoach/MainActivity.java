@@ -2,13 +2,13 @@ package com.ahmadhafi.saitamacoach;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
+import android.annotation.TargetApi;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
-import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.media.AudioAttributes;
@@ -25,7 +25,6 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
-import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
@@ -50,14 +49,15 @@ import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
 /**
- * Saitama Coach — Native Android Focus Wrapper (v1.3.0).
+ * Saitama Coach — Native Android Focus Wrapper (v1.4.0).
+ * Crash-hardened across Android 8–15 (API 26–35):
+ * - Isolates API 30+ WindowInsets/WindowInsetsController calls in Api30Helper (prevents VerifyError/NPE)
+ * - Calls system-bar styling strictly AFTER setContentView() via rootLayout.post()
  * - Native Android TextToSpeech (Indonesian + English) bridge so AI Voice Guide works reliably in APK
- * - Android 15 edge-to-edge WindowInsets status bar & nav bar protection + dynamic light/dark theme bar
  * - Keep Screen On during workouts
  * - Native Camera permission bridge for MediaPipe AI Posture analysis
- * - Smart WebView caching (network-first HTML via SW, preserves media/ML caches)
  * - Native Storage Access Framework file export for JSON backups & CSV reports
- * - Modal-aware Back button & proper WebView pause/resume lifecycle
+ * - Modal-aware Back button & safe WebView pause/resume/destroy lifecycle
  */
 public class MainActivity extends Activity {
 
@@ -89,42 +89,75 @@ public class MainActivity extends Activity {
     private String pendingSpeechLang = "id";
     private float pendingSpeechRate = 1.04f;
 
+    @TargetApi(30)
+    private static final class Api30Helper {
+        static void applySystemBarAppearance(Window window, boolean isDark) {
+            try {
+                android.view.WindowInsetsController controller = window.getInsetsController();
+                if (controller != null) {
+                    int mask = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                        | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                    controller.setSystemBarsAppearance(isDark ? 0 : mask, mask);
+                }
+            } catch (Throwable ignored) {
+                // Safe fallback on OEM ROMs
+            }
+        }
+
+        static void applyInsetsPadding(View view, WindowInsets insets) {
+            try {
+                android.graphics.Insets bars = insets.getInsets(
+                    WindowInsets.Type.systemBars()
+                        | WindowInsets.Type.ime()
+                        | WindowInsets.Type.displayCutout()
+                );
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            } catch (Throwable ignored) {
+                // Safe fallback
+            }
+        }
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        // Keep screen awake so phone never locks mid-set while training
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        try {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } catch (Throwable ignored) {
+            // Non-fatal
+        }
 
         rootLayout = new FrameLayout(this);
-        rootLayout.setBackgroundColor(Color.parseColor("#F4F6F9"));
-        applySystemBarTheme(false);
+        rootLayout.setBackgroundColor(Color.parseColor("#F4F6FA"));
         setContentView(rootLayout);
 
-        // Protect top bar & bottom nav from Android 15+ edge-to-edge system bars & keyboard
-        rootLayout.setOnApplyWindowInsetsListener((view, insets) -> {
-            int top = 0;
-            int bottom = 0;
-            int left = 0;
-            int right = 0;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                Insets bars = insets.getInsets(
-                    WindowInsets.Type.systemBars() | WindowInsets.Type.ime() | WindowInsets.Type.displayCutout()
-                );
-                top = bars.top;
-                bottom = bars.bottom;
-                left = bars.left;
-                right = bars.right;
-            } else {
-                top = insets.getSystemWindowInsetTop();
-                bottom = insets.getSystemWindowInsetBottom();
-                left = insets.getSystemWindowInsetLeft();
-                right = insets.getSystemWindowInsetRight();
-            }
-            view.setPadding(left, top, right, bottom);
-            return insets;
-        });
-        rootLayout.requestApplyInsets();
+        // Apply system bar theme strictly AFTER setContentView so DecorView is attached
+        rootLayout.post(() -> applySystemBarTheme(false));
+
+        // Safe WindowInsets protection for status bar, nav bar, camera cutout, and keyboard
+        try {
+            rootLayout.setOnApplyWindowInsetsListener((view, insets) -> {
+                if (insets == null) return null;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    Api30Helper.applyInsetsPadding(view, insets);
+                } else {
+                    @SuppressWarnings("deprecation")
+                    int top = insets.getSystemWindowInsetTop();
+                    @SuppressWarnings("deprecation")
+                    int bottom = insets.getSystemWindowInsetBottom();
+                    @SuppressWarnings("deprecation")
+                    int left = insets.getSystemWindowInsetLeft();
+                    @SuppressWarnings("deprecation")
+                    int right = insets.getSystemWindowInsetRight();
+                    view.setPadding(left, top, right, bottom);
+                }
+                return insets;
+            });
+            rootLayout.requestApplyInsets();
+        } catch (Throwable ignored) {
+            // Safe fallback without crashing
+        }
 
         initNativeTts();
         setupWebView();
@@ -142,51 +175,58 @@ public class MainActivity extends Activity {
 
     private void initNativeTts() {
         try {
-            tts = new TextToSpeech(this, status -> {
-                if (status == TextToSpeech.SUCCESS && tts != null) {
-                    ttsReady = true;
-                    try {
-                        tts.setAudioAttributes(
-                            new AudioAttributes.Builder()
-                                .setUsage(AudioAttributes.USAGE_MEDIA)
-                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                                .build()
-                        );
-                    } catch (Exception ignored) {
-                        // Older devices fallback
+            tts = new TextToSpeech(getApplicationContext(), status -> {
+                try {
+                    if (status == TextToSpeech.SUCCESS && tts != null) {
+                        ttsReady = true;
+                        try {
+                            tts.setAudioAttributes(
+                                new AudioAttributes.Builder()
+                                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                    .build()
+                            );
+                        } catch (Throwable ignored) {
+                            // Older devices fallback
+                        }
+                        applyTtsLocale("id");
+                        if (pendingSpeechText != null) {
+                            String text = pendingSpeechText;
+                            String lang = pendingSpeechLang;
+                            float rate = pendingSpeechRate;
+                            pendingSpeechText = null;
+                            speakNative(text, lang, rate, true);
+                        }
+                    } else {
+                        ttsReady = false;
                     }
-                    applyTtsLocale("id");
-                    if (pendingSpeechText != null) {
-                        String text = pendingSpeechText;
-                        String lang = pendingSpeechLang;
-                        float rate = pendingSpeechRate;
-                        pendingSpeechText = null;
-                        speakNative(text, lang, rate, true);
-                    }
-                } else {
+                } catch (Throwable ignored) {
                     ttsReady = false;
                 }
             });
-        } catch (Exception ignored) {
+        } catch (Throwable ignored) {
             ttsReady = false;
         }
     }
 
     private void applyTtsLocale(String langCode) {
         if (!ttsReady || tts == null) return;
-        String normalized = "en".equalsIgnoreCase(langCode) ? "en" : "id";
-        if (normalized.equals(ttsActiveLang)) return;
+        try {
+            String normalized = "en".equalsIgnoreCase(langCode) ? "en" : "id";
+            if (normalized.equals(ttsActiveLang)) return;
 
-        Locale target = "id".equals(normalized) ? new Locale("id", "ID") : Locale.US;
-        int res = tts.setLanguage(target);
-        if ((res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) && "id".equals(normalized)) {
-            // Try Malay as close regional fallback, then US English
-            res = tts.setLanguage(new Locale("ms", "MY"));
-            if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-                tts.setLanguage(Locale.US);
+            Locale target = "id".equals(normalized) ? new Locale("id", "ID") : Locale.US;
+            int res = tts.setLanguage(target);
+            if ((res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) && "id".equals(normalized)) {
+                res = tts.setLanguage(new Locale("ms", "MY"));
+                if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    tts.setLanguage(Locale.US);
+                }
             }
+            ttsActiveLang = normalized;
+        } catch (Throwable ignored) {
+            // Safe fallback
         }
-        ttsActiveLang = normalized;
     }
 
     private void speakNative(String text, String lang, float rate, boolean interrupt) {
@@ -206,39 +246,43 @@ public class MainActivity extends Activity {
             Bundle params = new Bundle();
             params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f);
             tts.speak(text.trim(), mode, params, "saitama_" + System.currentTimeMillis());
-        } catch (Exception ignored) {
+        } catch (Throwable ignored) {
             // Ignore TTS error gracefully
         }
     }
 
     @SuppressWarnings("deprecation")
     private void applySystemBarTheme(boolean isDark) {
-        Window window = getWindow();
-        int bgColor = isDark ? Color.parseColor("#0E1117") : Color.parseColor("#F4F6F9");
-        rootLayout.setBackgroundColor(bgColor);
-        if (webView != null) {
-            webView.setBackgroundColor(bgColor);
-        }
-        window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-        window.setStatusBarColor(bgColor);
-        window.setNavigationBarColor(isDark ? Color.parseColor("#161B22") : Color.WHITE);
+        try {
+            Window window = getWindow();
+            if (window == null) return;
+            int bgColor = isDark ? Color.parseColor("#0B0E14") : Color.parseColor("#F4F6FA");
+            if (rootLayout != null) {
+                rootLayout.setBackgroundColor(bgColor);
+            }
+            if (webView != null) {
+                webView.setBackgroundColor(bgColor);
+            }
+            window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+            window.setStatusBarColor(bgColor);
+            window.setNavigationBarColor(isDark ? Color.parseColor("#141923") : Color.WHITE);
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            WindowInsetsController controller = window.getInsetsController();
-            if (controller != null) {
-                int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-                controller.setSystemBarsAppearance(isDark ? 0 : mask, mask);
-            }
-        } else {
-            View decor = window.getDecorView();
-            int flags = decor.getSystemUiVisibility();
-            if (isDark) {
-                flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Api30Helper.applySystemBarAppearance(window, isDark);
             } else {
-                flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                View decor = window.getDecorView();
+                if (decor != null) {
+                    int flags = decor.getSystemUiVisibility();
+                    if (isDark) {
+                        flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                    } else {
+                        flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                    }
+                    decor.setSystemUiVisibility(flags);
+                }
             }
-            decor.setSystemUiVisibility(flags);
+        } catch (Throwable ignored) {
+            // Never crash on OEM window styling quirks
         }
     }
 
@@ -264,12 +308,22 @@ public class MainActivity extends Activity {
 
     @SuppressLint("SetJavaScriptEnabled")
     private void setupWebView() {
-        webView = new WebView(this);
+        try {
+            webView = new WebView(this);
+        } catch (Throwable t) {
+            TextView fallback = new TextView(this);
+            fallback.setText("Android System WebView sedang diperbarui. Buka kembali aplikasi beberapa detik lagi.\n\nDetail: " + t.getMessage());
+            fallback.setPadding(dp(24), dp(48), dp(24), dp(24));
+            fallback.setTextColor(Color.parseColor("#111827"));
+            rootLayout.addView(fallback);
+            return;
+        }
+
         webView.setLayoutParams(new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
         ));
-        webView.setBackgroundColor(Color.parseColor("#F4F6F9"));
+        webView.setBackgroundColor(Color.parseColor("#F4F6FA"));
 
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -284,15 +338,20 @@ public class MainActivity extends Activity {
         settings.setBuiltInZoomControls(false);
         settings.setDisplayZoomControls(false);
 
-        CookieManager.getInstance().setAcceptCookie(true);
-        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
+        try {
+            CookieManager cm = CookieManager.getInstance();
+            cm.setAcceptCookie(true);
+            cm.setAcceptThirdPartyCookies(webView, true);
+        } catch (Throwable ignored) {
+            // Non-fatal on devices without cookie service
+        }
 
         webView.addJavascriptInterface(new AndroidBridge(), "SaitamaAndroid");
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public void onPageFinished(WebView view, String url) {
-                loadingBar.setVisibility(View.GONE);
+                if (loadingBar != null) loadingBar.setVisibility(View.GONE);
             }
 
             @Override
@@ -302,7 +361,7 @@ public class MainActivity extends Activity {
                 WebResourceError error
             ) {
                 if (request != null && request.isForMainFrame()) {
-                    loadingBar.setVisibility(View.GONE);
+                    if (loadingBar != null) loadingBar.setVisibility(View.GONE);
                     String desc = error != null && error.getDescription() != null
                         ? error.getDescription().toString()
                         : "Unable to reach server";
@@ -315,24 +374,28 @@ public class MainActivity extends Activity {
             @Override
             public void onPermissionRequest(final PermissionRequest request) {
                 runOnUiThread(() -> {
-                    String[] resources = request.getResources();
-                    boolean wantsCamera = false;
-                    for (String res : resources) {
-                        if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(res)) {
-                            wantsCamera = true;
-                            break;
+                    try {
+                        String[] resources = request.getResources();
+                        boolean wantsCamera = false;
+                        for (String res : resources) {
+                            if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(res)) {
+                                wantsCamera = true;
+                                break;
+                            }
                         }
-                    }
 
-                    if (wantsCamera) {
-                        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                            request.grant(resources);
+                        if (wantsCamera) {
+                            if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                                request.grant(resources);
+                            } else {
+                                pendingWebPermission = request;
+                                requestPermissions(new String[]{Manifest.permission.CAMERA}, REQ_CAMERA);
+                            }
                         } else {
-                            pendingWebPermission = request;
-                            requestPermissions(new String[]{Manifest.permission.CAMERA}, REQ_CAMERA);
+                            request.grant(resources);
                         }
-                    } else {
-                        request.grant(resources);
+                    } catch (Throwable ignored) {
+                        // Ignore permission error
                     }
                 });
             }
@@ -352,11 +415,11 @@ public class MainActivity extends Activity {
                     intent.addCategory(Intent.CATEGORY_OPENABLE);
                     intent.setType("*/*");
                     startActivityForResult(
-                        Intent.createChooser(intent, "Select GPX or Backup File"),
+                        Intent.createChooser(intent, "Pilih File Backup / GPX"),
                         REQ_FILE_CHOOSER
                     );
                     return true;
-                } catch (Exception e) {
+                } catch (Throwable e) {
                     filePathCallback = null;
                     return false;
                 }
@@ -371,7 +434,7 @@ public class MainActivity extends Activity {
             try {
                 Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
                 startActivity(i);
-            } catch (Exception ignored) {
+            } catch (Throwable ignored) {
                 Toast.makeText(this, "Export ready", Toast.LENGTH_SHORT).show();
             }
         });
@@ -397,31 +460,31 @@ public class MainActivity extends Activity {
         setupContainer.setOrientation(LinearLayout.VERTICAL);
         setupContainer.setGravity(Gravity.CENTER);
         setupContainer.setPadding(dp(24), dp(24), dp(24), dp(24));
-        setupContainer.setBackgroundColor(Color.parseColor("#F4F6F9"));
+        setupContainer.setBackgroundColor(Color.parseColor("#F4F6FA"));
         setupContainer.setVisibility(View.GONE);
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(22), dp(24), dp(22), dp(24));
-        card.setBackground(roundedBox(Color.WHITE, 16, Color.parseColor("#E2E7F0")));
+        card.setBackground(roundedBox(Color.WHITE, 18, Color.parseColor("#E2E7F0")));
 
         TextView kicker = new TextView(this);
-        kicker.setText("SAITAMA COACH • FOCUS APP");
-        kicker.setTextSize(11);
+        kicker.setText("SAITAMA COACH");
+        kicker.setTextSize(12);
         kicker.setTypeface(Typeface.DEFAULT_BOLD);
-        kicker.setTextColor(Color.parseColor("#1D63FF"));
+        kicker.setTextColor(Color.parseColor("#1E62FF"));
         card.addView(kicker);
 
         TextView title = new TextView(this);
-        title.setText("Connect Your Live cPanel App");
-        title.setTextSize(21);
+        title.setText("Hubungkan Server Aplikasi");
+        title.setTextSize(20);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextColor(Color.parseColor("#111827"));
         title.setPadding(0, dp(6), 0, dp(8));
         card.addView(title);
 
         TextView desc = new TextView(this);
-        desc.setText("Enter your Saitama Coach website URL once. After saving, this app opens straight into your training screen with screen-awake focus mode, native AI voice, and camera posture tracking.");
+        desc.setText("Masukkan alamat website Saitama Coach kamu sekali saja.");
         desc.setTextSize(14);
         desc.setTextColor(Color.parseColor("#5B6574"));
         desc.setPadding(0, 0, 0, dp(16));
@@ -434,16 +497,16 @@ public class MainActivity extends Activity {
         urlInput.setTextColor(Color.parseColor("#111827"));
         urlInput.setHintTextColor(Color.parseColor("#9AA4B2"));
         urlInput.setPadding(dp(14), dp(12), dp(14), dp(12));
-        urlInput.setBackground(roundedBox(Color.parseColor("#F8FAFC"), 10, Color.parseColor("#C5CEDB")));
+        urlInput.setBackground(roundedBox(Color.parseColor("#F8FAFC"), 12, Color.parseColor("#C5CEDB")));
         card.addView(urlInput);
 
         Button launchBtn = new Button(this);
-        launchBtn.setText("Save & Start Training");
+        launchBtn.setText("Simpan & Mulai Latihan");
         launchBtn.setAllCaps(false);
         launchBtn.setTextColor(Color.WHITE);
         launchBtn.setTextSize(15);
         launchBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        launchBtn.setBackground(roundedBox(Color.parseColor("#1D63FF"), 25, 0));
+        launchBtn.setBackground(roundedBox(Color.parseColor("#1E62FF"), 25, 0));
         LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             dp(50)
@@ -453,7 +516,7 @@ public class MainActivity extends Activity {
         launchBtn.setOnClickListener(v -> {
             String normalized = normalizeUrl(urlInput.getText().toString());
             if (normalized == null) {
-                Toast.makeText(this, "Please enter a valid website URL", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "Masukkan URL website yang valid", Toast.LENGTH_SHORT).show();
                 return;
             }
             saveServerUrl(normalized);
@@ -473,16 +536,16 @@ public class MainActivity extends Activity {
         errorContainer.setOrientation(LinearLayout.VERTICAL);
         errorContainer.setGravity(Gravity.CENTER);
         errorContainer.setPadding(dp(24), dp(24), dp(24), dp(24));
-        errorContainer.setBackgroundColor(Color.parseColor("#F4F6F9"));
+        errorContainer.setBackgroundColor(Color.parseColor("#F4F6FA"));
         errorContainer.setVisibility(View.GONE);
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(22), dp(24), dp(22), dp(24));
-        card.setBackground(roundedBox(Color.WHITE, 16, Color.parseColor("#E2E7F0")));
+        card.setBackground(roundedBox(Color.WHITE, 18, Color.parseColor("#E2E7F0")));
 
         TextView title = new TextView(this);
-        title.setText("Cannot Reach Saitama Coach");
+        title.setText("Tidak Dapat Terhubung ke Server");
         title.setTextSize(19);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextColor(Color.parseColor("#111827"));
@@ -495,11 +558,11 @@ public class MainActivity extends Activity {
         card.addView(errorDetailView);
 
         Button retryBtn = new Button(this);
-        retryBtn.setText("Retry Connection");
+        retryBtn.setText("Coba Lagi");
         retryBtn.setAllCaps(false);
         retryBtn.setTextColor(Color.WHITE);
         retryBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        retryBtn.setBackground(roundedBox(Color.parseColor("#1D63FF"), 25, 0));
+        retryBtn.setBackground(roundedBox(Color.parseColor("#1E62FF"), 25, 0));
         retryBtn.setLayoutParams(new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             dp(48)
@@ -511,7 +574,7 @@ public class MainActivity extends Activity {
         card.addView(retryBtn);
 
         Button changeBtn = new Button(this);
-        changeBtn.setText("Change Server URL");
+        changeBtn.setText("Ubah URL Server");
         changeBtn.setAllCaps(false);
         changeBtn.setTextColor(Color.parseColor("#111827"));
         changeBtn.setBackground(roundedBox(Color.parseColor("#EEF2F7"), 25, Color.parseColor("#D5DCE6")));
@@ -558,11 +621,11 @@ public class MainActivity extends Activity {
     }
 
     private void showSetupView(String prefill) {
-        errorContainer.setVisibility(View.GONE);
-        webView.setVisibility(View.GONE);
-        loadingBar.setVisibility(View.GONE);
-        setupContainer.setVisibility(View.VISIBLE);
-        if (prefill != null && !prefill.isEmpty()) {
+        if (errorContainer != null) errorContainer.setVisibility(View.GONE);
+        if (webView != null) webView.setVisibility(View.GONE);
+        if (loadingBar != null) loadingBar.setVisibility(View.GONE);
+        if (setupContainer != null) setupContainer.setVisibility(View.VISIBLE);
+        if (urlInput != null && prefill != null && !prefill.isEmpty()) {
             urlInput.setText(prefill);
             urlInput.setSelection(prefill.length());
         }
@@ -570,12 +633,14 @@ public class MainActivity extends Activity {
 
     private void showErrorView(String detail) {
         String current = getSavedServerUrl();
-        errorDetailView.setText(
-            "Server: " + (current != null ? current : "(not set)") + "\n" + detail
-        );
-        setupContainer.setVisibility(View.GONE);
-        webView.setVisibility(View.GONE);
-        errorContainer.setVisibility(View.VISIBLE);
+        if (errorDetailView != null) {
+            errorDetailView.setText(
+                "Server: " + (current != null ? current : "(belum diatur)") + "\n" + detail
+            );
+        }
+        if (setupContainer != null) setupContainer.setVisibility(View.GONE);
+        if (webView != null) webView.setVisibility(View.GONE);
+        if (errorContainer != null) errorContainer.setVisibility(View.VISIBLE);
     }
 
     private boolean isOnline() {
@@ -586,21 +651,21 @@ public class MainActivity extends Activity {
             if (active == null) return false;
             NetworkCapabilities caps = cm.getNetworkCapabilities(active);
             return caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
-        } catch (Exception ignored) {
+        } catch (Throwable ignored) {
             return true;
         }
     }
 
     private void loadCoachUrl(String url, boolean forceClearCache) {
-        setupContainer.setVisibility(View.GONE);
-        errorContainer.setVisibility(View.GONE);
+        if (webView == null) return;
+        if (setupContainer != null) setupContainer.setVisibility(View.GONE);
+        if (errorContainer != null) errorContainer.setVisibility(View.GONE);
         webView.setVisibility(View.VISIBLE);
-        loadingBar.setVisibility(View.VISIBLE);
+        if (loadingBar != null) loadingBar.setVisibility(View.VISIBLE);
         if (forceClearCache && isOnline()) {
             webView.clearCache(true);
             webView.getSettings().setCacheMode(WebSettings.LOAD_NO_CACHE);
         } else if (isOnline()) {
-            // Preserve immutable sprite & ML caches while SW handles network-first HTML updates
             webView.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT);
         } else {
             webView.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK);
@@ -612,12 +677,16 @@ public class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         if (webView != null) {
-            webView.onPause();
+            try {
+                webView.onPause();
+            } catch (Throwable ignored) {
+                // Ignore
+            }
         }
         if (tts != null) {
             try {
                 tts.stop();
-            } catch (Exception ignored) {
+            } catch (Throwable ignored) {
                 // Ignore
             }
         }
@@ -627,7 +696,11 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (webView != null) {
-            webView.onResume();
+            try {
+                webView.onResume();
+            } catch (Throwable ignored) {
+                // Ignore
+            }
         }
     }
 
@@ -637,15 +710,19 @@ public class MainActivity extends Activity {
             try {
                 tts.stop();
                 tts.shutdown();
-            } catch (Exception ignored) {
+            } catch (Throwable ignored) {
                 // Ignore
             }
             tts = null;
             ttsReady = false;
         }
         if (webView != null) {
-            rootLayout.removeView(webView);
-            webView.destroy();
+            try {
+                if (rootLayout != null) rootLayout.removeView(webView);
+                webView.destroy();
+            } catch (Throwable ignored) {
+                // Ignore
+            }
             webView = null;
         }
         super.onDestroy();
@@ -655,15 +732,19 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQ_CAMERA && pendingWebPermission != null) {
-            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                pendingWebPermission.grant(pendingWebPermission.getResources());
-            } else {
-                pendingWebPermission.deny();
-                Toast.makeText(
-                    this,
-                    "Izin kamera diperlukan untuk analisis AI Postur",
-                    Toast.LENGTH_LONG
-                ).show();
+            try {
+                if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                    pendingWebPermission.grant(pendingWebPermission.getResources());
+                } else {
+                    pendingWebPermission.deny();
+                    Toast.makeText(
+                        this,
+                        "Izin kamera diperlukan untuk analisis AI Postur",
+                        Toast.LENGTH_LONG
+                    ).show();
+                }
+            } catch (Throwable ignored) {
+                // Ignore
             }
             pendingWebPermission = null;
         }
@@ -691,7 +772,7 @@ public class MainActivity extends Activity {
                         out.flush();
                         Toast.makeText(this, "File tersimpan", Toast.LENGTH_SHORT).show();
                     }
-                } catch (Exception e) {
+                } catch (Throwable e) {
                     Toast.makeText(this, "Gagal menyimpan file", Toast.LENGTH_SHORT).show();
                 }
             }
@@ -744,7 +825,7 @@ public class MainActivity extends Activity {
                 if (tts != null) {
                     try {
                         tts.stop();
-                    } catch (Exception ignored) {
+                    } catch (Throwable ignored) {
                         // Ignore
                     }
                 }
@@ -766,7 +847,7 @@ public class MainActivity extends Activity {
                     intent.setType(mimeType != null && !mimeType.isEmpty() ? mimeType : "application/octet-stream");
                     intent.putExtra(Intent.EXTRA_TITLE, filename != null ? filename : "saitama-export.json");
                     startActivityForResult(intent, REQ_SAVE_FILE);
-                } catch (Exception e) {
+                } catch (Throwable e) {
                     pendingSaveContent = null;
                     Toast.makeText(MainActivity.this, "Tidak dapat membuka penyimpanan", Toast.LENGTH_SHORT).show();
                 }
@@ -776,12 +857,16 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void changeServerUrl() {
             runOnUiThread(() -> {
-                new AlertDialog.Builder(MainActivity.this)
-                    .setTitle("Change Server URL")
-                    .setMessage("Switch to a different Saitama Coach cPanel URL?")
-                    .setPositiveButton("Change", (d, w) -> showSetupView(getSavedServerUrl()))
-                    .setNegativeButton("Cancel", null)
-                    .show();
+                try {
+                    new AlertDialog.Builder(MainActivity.this)
+                        .setTitle("Ubah URL Server")
+                        .setMessage("Ganti alamat website Saitama Coach?")
+                        .setPositiveButton("Ubah", (d, w) -> showSetupView(getSavedServerUrl()))
+                        .setNegativeButton("Batal", null)
+                        .show();
+                } catch (Throwable ignored) {
+                    // Ignore
+                }
             });
         }
 
