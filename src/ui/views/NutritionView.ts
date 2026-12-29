@@ -13,83 +13,42 @@ import {
 import { addDaysISO } from '../../domain/schedule';
 import type { BodyMeasurementEntry, DailyWellnessLog, MealLogEntry } from '../../domain/types';
 import { getLang } from '../../i18n/translations';
+import type {
+  FoodVisionAnalysisResponse,
+  FoodVisionDetectedItem,
+} from '../../storage/syncClient';
 import type { AppContext } from '../context';
 import { escapeHtml } from '../utils/html';
-import { icon, type IconName } from '../utils/icons';
+import { icon } from '../utils/icons';
 
-interface ArBoundingItem {
-  labelId: string;
-  labelEn: string;
-  grams: number;
-  iconName: IconName;
-  // Bounding box rectangle inside viewfinder (%)
-  boxLeft: number;
-  boxTop: number;
-  boxW: number;
-  boxH: number;
-  // Pill callout anchor (%)
-  pillLeft: number;
-  pillTop: number;
+function resizeSourceToJpegBase64(
+  source: HTMLVideoElement | HTMLImageElement,
+  maxDim = 768,
+): { dataUrl: string; base64: string; width: number; height: number } | null {
+  const sw =
+    source instanceof HTMLVideoElement
+      ? source.videoWidth
+      : source.naturalWidth || source.width;
+  const sh =
+    source instanceof HTMLVideoElement
+      ? source.videoHeight
+      : source.naturalHeight || source.height;
+  if (!sw || !sh) return null;
+
+  const scale = Math.min(1, maxDim / Math.max(sw, sh));
+  const w = Math.max(160, Math.round(sw * scale));
+  const h = Math.max(120, Math.round(sh * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx2d = canvas.getContext('2d');
+  if (!ctx2d) return null;
+  ctx2d.drawImage(source, 0, 0, w, h);
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+  const base64 = dataUrl.split(',')[1] ?? '';
+  return { dataUrl, base64, width: w, height: h };
 }
-
-interface ScanMealTemplate {
-  id: string;
-  nameId: string;
-  nameEn: string;
-  kcal: number;
-  proteinG: number;
-  carbsG: number;
-  fatG: number;
-  items: ArBoundingItem[];
-}
-
-const SCAN_TEMPLATES: ScanMealTemplate[] = [
-  {
-    id: 'salmon_power_bowl',
-    nameId: 'Salmon Panggang, Ubi, Sayur Hijau & Alpukat',
-    nameEn: 'Grilled Salmon, Sweet Potato, Greens & Avocado',
-    kcal: 540,
-    proteinG: 44,
-    carbsG: 42,
-    fatG: 18,
-    items: [
-      { labelId: 'Salmon', labelEn: 'Salmon', grams: 150, iconName: 'flame', boxLeft: 13, boxTop: 22, boxW: 41, boxH: 38, pillLeft: 6, pillTop: 6 },
-      { labelId: 'Sayur Hijau', labelEn: 'Greens', grams: 80, iconName: 'leaf', boxLeft: 56, boxTop: 20, boxW: 32, boxH: 32, pillLeft: 58, pillTop: 6 },
-      { labelId: 'Ubi Panggang', labelEn: 'Sweet Potato', grams: 100, iconName: 'sparkles', boxLeft: 15, boxTop: 62, boxW: 36, boxH: 25, pillLeft: 5, pillTop: 84 },
-      { labelId: 'Alpukat', labelEn: 'Avocado', grams: 70, iconName: 'droplet', boxLeft: 53, boxTop: 52, boxW: 36, boxH: 33, pillLeft: 57, pillTop: 84 },
-    ],
-  },
-  {
-    id: 'chicken_quinoa_bowl',
-    nameId: 'Dada Ayam Panggang, Quinoa, Bayam & Alpukat',
-    nameEn: 'Grilled Chicken, Quinoa, Spinach & Avocado',
-    kcal: 482,
-    proteinG: 42,
-    carbsG: 48,
-    fatG: 14,
-    items: [
-      { labelId: 'Dada Ayam', labelEn: 'Chicken', grams: 140, iconName: 'flame', boxLeft: 14, boxTop: 22, boxW: 40, boxH: 37, pillLeft: 6, pillTop: 6 },
-      { labelId: 'Bayam Segar', labelEn: 'Greens', grams: 80, iconName: 'leaf', boxLeft: 56, boxTop: 20, boxW: 32, boxH: 32, pillLeft: 58, pillTop: 6 },
-      { labelId: 'Quinoa / Nasi', labelEn: 'Quinoa', grams: 110, iconName: 'sparkles', boxLeft: 15, boxTop: 62, boxW: 36, boxH: 25, pillLeft: 5, pillTop: 84 },
-      { labelId: 'Alpukat', labelEn: 'Avocado', grams: 70, iconName: 'droplet', boxLeft: 53, boxTop: 52, boxW: 36, boxH: 33, pillLeft: 57, pillTop: 84 },
-    ],
-  },
-  {
-    id: 'nasi_ayam_tempe',
-    nameId: 'Ayam Bakar, Nasi Merah, Lalap & Tempe',
-    nameEn: 'Grilled Chicken, Brown Rice, Greens & Tempeh',
-    kcal: 520,
-    proteinG: 46,
-    carbsG: 54,
-    fatG: 13,
-    items: [
-      { labelId: 'Ayam Bakar', labelEn: 'Chicken', grams: 135, iconName: 'flame', boxLeft: 13, boxTop: 22, boxW: 41, boxH: 38, pillLeft: 6, pillTop: 6 },
-      { labelId: 'Lalap Hijau', labelEn: 'Greens', grams: 75, iconName: 'leaf', boxLeft: 56, boxTop: 20, boxW: 32, boxH: 32, pillLeft: 58, pillTop: 6 },
-      { labelId: 'Nasi Merah', labelEn: 'Brown Rice', grams: 150, iconName: 'sparkles', boxLeft: 15, boxTop: 62, boxW: 36, boxH: 25, pillLeft: 5, pillTop: 84 },
-      { labelId: 'Tempe', labelEn: 'Tempeh', grams: 75, iconName: 'droplet', boxLeft: 53, boxTop: 52, boxW: 36, boxH: 33, pillLeft: 57, pillTop: 84 },
-    ],
-  },
-];
 
 function buildDailyCaloriesDialSvg(kcal: number, targetKcal: number, isId: boolean): string {
   const pct = Math.min(100, Math.round((kcal / Math.max(1, targetKcal)) * 100));
@@ -202,13 +161,23 @@ export function renderNutritionView(container: HTMLElement, ctx: AppContext): vo
   let showMeasForm = false;
   let showScanHistory = false;
 
-  // Screen 3 AI Food Scanner state
-  let selectedTemplateIdx = 0;
-  let scanningAnim = false;
-  let scanStatusMsg = '';
-  let uploadedPreviewUrl: string | null = null;
+  // REAL Live Camera & Multimodal AI Food Vision State
   let liveStream: MediaStream | null = null;
   let cameraActive = false;
+  let cameraFacing: 'environment' | 'user' = 'environment';
+  let cameraErrorMsg = '';
+  let capturedDataUrl: string | null = null;
+  let isAnalyzing = false;
+  let visionResult: FoodVisionAnalysisResponse | null = null;
+  let portionScale = 1.0;
+  let scanStatusMsg = '';
+  let aiStatus: { checked: boolean; configured: boolean; isAdmin: boolean } = {
+    checked: false,
+    configured: false,
+    isAdmin: Boolean(ctx.syncClient.getStatus().user?.isAdmin),
+  };
+  let manualSearch = '';
+  let autoCamAttempted = false;
 
   const stopScannerCamera = () => {
     if (liveStream) {
@@ -225,6 +194,84 @@ export function renderNutritionView(container: HTMLElement, ctx: AppContext): vo
     }
   };
   window.addEventListener('hashchange', onHashCleanup);
+
+  const checkAiStatus = () => {
+    if (aiStatus.checked) return;
+    aiStatus.checked = true;
+    void ctx.syncClient.fetchAiVisionStatus().then((st) => {
+      aiStatus = {
+        checked: true,
+        configured: Boolean(st.configured),
+        isAdmin: Boolean(st.isAdmin ?? ctx.syncClient.getStatus().user?.isAdmin),
+      };
+      if (activeMode === 'scanner') paint();
+    });
+  };
+
+  const startLiveCamera = async (facing: 'environment' | 'user' = cameraFacing) => {
+    const isId = getLang() === 'id';
+    stopScannerCamera();
+    cameraErrorMsg = '';
+    if (!navigator.mediaDevices?.getUserMedia) {
+      cameraErrorMsg = isId
+        ? 'Browser ini tidak mendukung kamera live. Gunakan tombol Galeri / Ambil Foto di bawah.'
+        : 'Live camera unavailable in this browser. Use the Gallery / Take Photo button below.';
+      paint();
+      return;
+    }
+    try {
+      liveStream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: facing },
+          width: { ideal: 1280 },
+          height: { ideal: 960 },
+        },
+        audio: false,
+      });
+      cameraFacing = facing;
+      cameraActive = true;
+      capturedDataUrl = null;
+      visionResult = null;
+      scanStatusMsg = '';
+      paint();
+    } catch {
+      cameraErrorMsg = isId
+        ? 'Izin kamera belum aktif atau kamera tidak terdeteksi. Ketuk "Aktifkan Kamera" atau gunakan tombol Galeri/Foto.'
+        : 'Camera permission denied or no camera detected. Tap "Enable Camera" or use Gallery/Photo.';
+      paint();
+    }
+  };
+
+  const runRealVisionAnalysis = async (dataUrl: string, base64: string) => {
+    const lang = getLang();
+    const isId = lang === 'id';
+    capturedDataUrl = dataUrl;
+    stopScannerCamera();
+    isAnalyzing = true;
+    visionResult = null;
+    portionScale = 1.0;
+    scanStatusMsg = isId
+      ? 'AI Vision sedang menganalisis bahan makanan, porsi gram & makronutrisi...'
+      : 'AI Vision is analyzing food items, portion weights & macros...';
+    paint();
+
+    const resp = await ctx.syncClient.analyzeFoodPhoto(base64, 'image/jpeg', lang);
+    isAnalyzing = false;
+    visionResult = resp;
+
+    if (resp.ok) {
+      if (resp.isFood === false) {
+        scanStatusMsg = isId
+          ? 'Tidak ada makanan terdeteksi pada foto ini. Arahkan kamera ke makanan lalu scan ulang.'
+          : 'No food detected in this photo. Point the camera at your meal and rescan.';
+      } else {
+        scanStatusMsg = '';
+      }
+    } else {
+      scanStatusMsg = resp.error ?? (isId ? 'Analisis gagal.' : 'Analysis failed.');
+    }
+    paint();
+  };
 
   const getOrCreateTodayWellness = (): DailyWellnessLog => {
     const existing = ctx.wellnessLogs[ctx.todayISO];
@@ -248,6 +295,39 @@ export function renderNutritionView(container: HTMLElement, ctx: AppContext): vo
     await ctx.store.saveWellness(next);
     await ctx.refreshState(true);
     paint();
+  };
+
+  const renderDetectedBoxesHtml = (items: FoodVisionDetectedItem[]): string => {
+    return items
+      .map((item, idx) => {
+        // Real box_2d from Gemini Vision: [ymin, xmin, ymax, xmax] normalized 0..1000
+        let boxStyle = '';
+        let pillStyle = '';
+        if (item.box_2d) {
+          const [ymin, xmin, ymax, xmax] = item.box_2d;
+          const left = Math.max(2, Math.min(92, xmin / 10));
+          const top = Math.max(2, Math.min(90, ymin / 10));
+          const width = Math.max(10, Math.min(96 - left, (xmax - xmin) / 10));
+          const height = Math.max(10, Math.min(94 - top, (ymax - ymin) / 10));
+          const pillTop = top > 14 ? top - 9 : Math.min(86, top + height + 2);
+          const pillLeft = Math.min(58, left);
+          boxStyle = `left:${left.toFixed(1)}%;top:${top.toFixed(1)}%;width:${width.toFixed(1)}%;height:${height.toFixed(1)}%`;
+          pillStyle = `left:${pillLeft.toFixed(1)}%;top:${pillTop.toFixed(1)}%`;
+        } else {
+          const fallbackTop = 10 + (idx % 4) * 20;
+          const fallbackLeft = idx % 2 === 0 ? 6 : 52;
+          pillStyle = `left:${fallbackLeft}%;top:${fallbackTop}%`;
+        }
+        const scaledG = Math.round(item.grams * portionScale);
+        return `
+          ${boxStyle ? `<div class="fm-s3-box" style="${boxStyle}"></div>` : ''}
+          <div class="fm-s3-pill" style="${pillStyle}">
+            <span class="fm-s3-pill-ico">${icon('sparkles', 11)}</span>
+            <span>${escapeHtml(item.name)} ${scaledG}g</span>
+          </div>
+        `;
+      })
+      .join('');
   };
 
   const paint = () => {
@@ -274,7 +354,6 @@ export function renderNutritionView(container: HTMLElement, ctx: AppContext): vo
     const waterPct = Math.min(100, Math.round((intake.waterMl / Math.max(1, targets.waterMl)) * 100));
     const kcalRemaining = Math.max(0, targets.calories - intake.kcal);
 
-    // Micronutrient estimates derived dynamically from today's logged meals & hydration
     const mealRatio = Math.min(1.25, Math.max(0.2, intake.kcal / Math.max(1, targets.calories)));
     const micros = [
       { name: 'Vitamin A', pct: Math.min(120, Math.round(mealRatio * 96 + 14)), val: Math.round(Math.min(1200, mealRatio * 960 + 140)), goal: '1,000 µg' },
@@ -288,137 +367,297 @@ export function renderNutritionView(container: HTMLElement, ctx: AppContext): vo
       <div class="fm-mode-switch" role="tablist">
         <button id="nut-tab-scanner" class="fm-mode-btn ${activeMode === 'scanner' ? 'is-active' : ''}" type="button" role="tab" aria-selected="${activeMode === 'scanner'}">
           ${icon('camera', 15)}
-          <span>${isId ? 'AI Food Scanner' : 'AI Food Scanner'}</span>
+          <span>AI Food Scanner</span>
         </button>
         <button id="nut-tab-analytics" class="fm-mode-btn ${activeMode === 'analytics' ? 'is-active' : ''}" type="button" role="tab" aria-selected="${activeMode === 'analytics'}">
           ${icon('activity', 15)}
-          <span>${isId ? 'Nutrition Analytics' : 'Nutrition Analytics'}</span>
+          <span>Nutrition Analytics</span>
         </button>
       </div>
     `;
 
     // =========================================================================
-    // SCREEN 3: AI FOOD SCANNER (Exact Image 2 Left Phone)
+    // SCREEN 3: REAL LIVE CAMERA AI FOOD SCANNER (Gemini 2.5 Flash Vision)
     // =========================================================================
     if (activeMode === 'scanner') {
-      const tpl = SCAN_TEMPLATES[selectedTemplateIdx] ?? SCAN_TEMPLATES[0]!;
-      const totalMacroKcal = Math.max(1, tpl.proteinG * 4 + tpl.carbsG * 4 + tpl.fatG * 9);
-      const pShare = Math.round(((tpl.proteinG * 4) / totalMacroKcal) * 100);
-      const cShare = Math.round(((tpl.carbsG * 4) / totalMacroKcal) * 100);
-      const fShare = Math.max(1, 100 - pShare - cShare);
+      checkAiStatus();
+      if (!autoCamAttempted && !cameraActive && !capturedDataUrl) {
+        autoCamAttempted = true;
+        void startLiveCamera('environment');
+      }
 
-      const arBoxesHtml = tpl.items
-        .map(
-          (item) => `
-            <div class="fm-s3-box" style="left:${item.boxLeft}%;top:${item.boxTop}%;width:${item.boxW}%;height:${item.boxH}%"></div>
-            <div class="fm-s3-pill" style="left:${item.pillLeft}%;top:${item.pillTop}%">
-              <span class="fm-s3-pill-ico">${icon(item.iconName, 11)}</span>
-              <span>${escapeHtml(isId ? item.labelId : item.labelEn)} ${item.grams}g</span>
-            </div>
-          `,
-        )
-        .join('');
+      const hasRealResult = Boolean(visionResult?.ok && visionResult.isFood !== false);
+      const scaledKcal = hasRealResult ? Math.round((visionResult!.totalKcal ?? 0) * portionScale) : 0;
+      const scaledProt = hasRealResult ? Math.round((visionResult!.proteinG ?? 0) * portionScale) : 0;
+      const scaledCarb = hasRealResult ? Math.round((visionResult!.carbsG ?? 0) * portionScale) : 0;
+      const scaledFat = hasRealResult ? Math.round((visionResult!.fatG ?? 0) * portionScale) : 0;
+      const macroSumKcal = Math.max(1, scaledProt * 4 + scaledCarb * 4 + scaledFat * 9);
+      const pShare = Math.round(((scaledProt * 4) / macroSumKcal) * 100);
+      const cShare = Math.round(((scaledCarb * 4) / macroSumKcal) * 100);
+      const fShare = Math.max(0, 100 - pShare - cShare);
+
+      const detectedItems = visionResult?.items ?? [];
+
+      // Filtered quick search matches if API key isn't set or user wants quick confirm
+      const q = manualSearch.trim().toLowerCase();
+      const quickMatches = INDONESIAN_MEAL_PRESETS.filter(
+        (m) => !q || m.nameId.toLowerCase().includes(q) || m.nameEn.toLowerCase().includes(q),
+      ).slice(0, 8);
 
       container.innerHTML = `
         <div class="stack">
           ${topSwitcherHtml}
 
-          <!-- Screen 3 Top Header (Exact Image 2 Left) -->
+          <!-- Screen 3 Top Header -->
           <div class="fm-s3-header">
             <div>
               <h1 class="fm-s1-title" style="margin:0">AI Food Scanner</h1>
-              <div class="small muted">${isId ? 'Arahkan kamera ke makananmu' : 'Point camera at your meal'}</div>
+              <div class="small muted">${
+                cameraActive
+                  ? isId ? 'Kamera Live aktif — arahkan ke makanan lalu tekan shutter' : 'Live camera active — aim at your meal and tap shutter'
+                  : capturedDataUrl
+                    ? isId ? 'Foto tertangkap — analisis makronutrisi nyata' : 'Photo captured — real macro analysis'
+                    : isId ? 'Buka kamera live atau ambil foto makananmu' : 'Open live camera or take a meal photo'
+              }</div>
             </div>
-            <button id="btn-toggle-live-foodcam" class="fm-s3-icon-circle ${cameraActive ? 'is-on' : ''}" type="button" aria-label="Toggle live camera">
-              ${icon('bolt', 17)}
+            <button id="btn-flip-foodcam" class="fm-s3-icon-circle ${cameraActive ? 'is-on' : ''}" type="button" title="${isId ? 'Aktifkan / Balik Kamera' : 'Enable / Flip Camera'}">
+              ${icon('camera', 17)}
             </button>
           </div>
 
-          <!-- AR Multi-Item Cyan Reticle Viewfinder (Zero Overlap with Bottom Card) -->
-          <div class="fm-s3-viewfinder ${scanningAnim ? 'is-scanning' : ''}">
-            <video id="food-scan-video" class="fm-scanner-media" playsinline muted autoplay style="${cameraActive ? '' : 'display:none'}"></video>
-            <img id="food-scan-img" class="fm-scanner-media" src="${escapeHtml(uploadedPreviewUrl ?? './images/food-scanner-bowl.jpg')}" alt="${escapeHtml(isId ? tpl.nameId : tpl.nameEn)}" style="${cameraActive ? 'display:none' : ''}" />
+          <!-- LIVE CAMERA / REAL CAPTURED PHOTO VIEWFINDER -->
+          <div class="fm-s3-viewfinder ${isAnalyzing ? 'is-scanning' : ''}">
+            <video id="food-scan-video" class="fm-scanner-media" playsinline muted autoplay style="${cameraActive && !capturedDataUrl ? '' : 'display:none'}"></video>
+            ${
+              capturedDataUrl
+                ? `<img id="food-scan-img" class="fm-scanner-media" src="${escapeHtml(capturedDataUrl)}" alt="${isId ? 'Foto makanan yang dipindai' : 'Captured meal photo'}" />`
+                : !cameraActive
+                  ? `<div class="fm-s3-empty-cam">
+                      <div class="fm-s3-empty-ico">${icon('camera', 30)}</div>
+                      <div style="font-weight:800;font-size:15px">${isId ? 'Kamera AI Food Vision' : 'Live AI Food Vision Camera'}</div>
+                      <div class="small muted" style="max-width:260px">${
+                        cameraErrorMsg
+                          ? escapeHtml(cameraErrorMsg)
+                          : isId
+                            ? 'Ketuk tombol di bawah untuk membuka kamera belakang secara langsung dan memindai makanan asli di depan Anda.'
+                            : 'Tap below to open your rear camera live and scan the actual food in front of you.'
+                      }</div>
+                      <div class="row" style="gap:8px;margin-top:6px;flex-wrap:wrap;justify-content:center">
+                        <button id="btn-enable-live-cam" class="fm-lime-btn" type="button" style="padding:9px 16px;font-size:13px">
+                          ${icon('camera', 15)} <span>${isId ? 'Buka Kamera Live' : 'Open Live Camera'}</span>
+                        </button>
+                        <label class="btn btn-sm btn-pill" style="cursor:pointer;margin:0">
+                          ${icon('image', 14)} <span>${isId ? 'Ambil / Pilih Foto' : 'Take / Pick Photo'}</span>
+                          <input id="input-food-photo-inline" type="file" accept="image/*" capture="environment" style="display:none" />
+                        </label>
+                      </div>
+                    </div>`
+                  : ''
+            }
             <div class="fm-s3-vignette"></div>
-            ${arBoxesHtml}
-            ${scanningAnim ? '<div class="fm-ar-scanline"></div>' : ''}
-          </div>
 
-          <!-- AI Analysis Complete Card (Exact Image 2 Left Middle) -->
-          <div class="fm-glass-card fm-s3-analysis stack-sm">
-            <div class="row-between">
-              <div class="row" style="gap:9px">
-                <span class="fm-s3-spark">${icon('sparkles', 18)}</span>
-                <div>
-                  <div class="fm-s3-done-title">
-                    <span>${isId ? 'AI Analysis Complete' : 'AI Analysis Complete'}</span>
-                    <span class="fm-s2-chk" style="width:16px;height:16px;font-size:10px">&#10003;</span>
+            <!-- Live AR Crosshair while camera is live (before capture) -->
+            ${
+              cameraActive && !capturedDataUrl
+                ? `<div class="fm-ar-reticle" aria-hidden="true">
+                    <span class="fm-ret-c tl"></span>
+                    <span class="fm-ret-c tr"></span>
+                    <span class="fm-ret-c bl"></span>
+                    <span class="fm-ret-c br"></span>
                   </div>
-                  <div class="small muted" style="font-size:11px">${isId ? 'Bahan makanan teridentifikasi • Makro dihitung' : 'Food items identified • Macros calculated'}</div>
-                </div>
-              </div>
-              <span style="color:var(--accent);font-weight:800">&#10003;</span>
-            </div>
+                  <div class="fm-scanner-conf">
+                    <span class="fm-live-dot"></span>
+                    <span>${aiStatus.configured ? 'LIVE • GEMINI AI VISION' : 'LIVE CAMERA'}</span>
+                  </div>`
+                : ''
+            }
 
-            <div class="fm-s3-kcal-hero">
-              <span class="fm-s3-flame">${icon('flame', 22)}</span>
-              <div>
-                <div class="small muted" style="font-size:11px">${isId ? 'Total Estimasi Kalori' : 'Total Estimated Calories'}</div>
-                <div class="fm-s3-kcal-val tabular"><strong>${tpl.kcal}</strong> <span>kcal</span></div>
-              </div>
-            </div>
+            <!-- Real Gemini Vision Cyan AR Bounding Boxes over Captured Photo -->
+            ${hasRealResult ? renderDetectedBoxesHtml(detectedItems) : ''}
 
-            <!-- 3 Color-Coded Framed Macro Breakdown Cards (Cyan / Amber / Purple) -->
-            <div class="fm-s3-macro-3">
-              <div class="fm-s3-mcard is-cyan">
-                <div class="fm-s3-mhead"><span class="fm-s3-mring is-cyan">${icon('dumbbell', 12)}</span><span>Protein</span></div>
-                <div class="fm-s3-mval tabular">${tpl.proteinG}g</div>
-                <div class="fm-s3-mpct tabular">${pShare}%</div>
-              </div>
-              <div class="fm-s3-mcard is-amber">
-                <div class="fm-s3-mhead"><span class="fm-s3-mring is-amber">${icon('leaf', 12)}</span><span>${isId ? 'Carbs' : 'Carbs'}</span></div>
-                <div class="fm-s3-mval tabular">${tpl.carbsG}g</div>
-                <div class="fm-s3-mpct tabular">${cShare}%</div>
-              </div>
-              <div class="fm-s3-mcard is-purple">
-                <div class="fm-s3-mhead"><span class="fm-s3-mring is-purple">${icon('droplet', 12)}</span><span>${isId ? 'Fats' : 'Fats'}</span></div>
-                <div class="fm-s3-mval tabular">${tpl.fatG}g</div>
-                <div class="fm-s3-mpct tabular">${fShare}%</div>
-              </div>
-            </div>
-
-            <button id="btn-log-scanned-meal" class="fm-lime-btn" type="button" style="width:100%">
-              ${icon('check', 16)}
-              <span>${isId ? 'Simpan ke Nutrisi Hari Ini' : "Log to Today's Nutrition"}</span>
-            </button>
-            ${scanStatusMsg ? `<div class="small accent-text" style="text-align:center;font-weight:700">${escapeHtml(scanStatusMsg)}</div>` : ''}
+            <!-- Animated Laser Scanline while AI Vision is analyzing -->
+            ${
+              isAnalyzing
+                ? `<div class="fm-ar-reticle" aria-hidden="true">
+                    <span class="fm-ret-c tl"></span><span class="fm-ret-c tr"></span>
+                    <span class="fm-ret-c bl"></span><span class="fm-ret-c br"></span>
+                    <div class="fm-ar-scanline"></div>
+                  </div>
+                  <div class="fm-scanner-conf"><span class="fm-live-dot"></span><span>${isId ? 'Menganalisis AI Vision...' : 'Analyzing with AI Vision...'}</span></div>`
+                : ''
+            }
           </div>
 
           <!-- Exact Image 2 Bottom Shutter Bar: Gallery | Neon Shutter | Scan History -->
           <div class="fm-s3-shutter-bar">
-            <label class="fm-s3-sub-btn" style="cursor:pointer" aria-label="Upload from gallery">
+            <label class="fm-s3-sub-btn" style="cursor:pointer" title="${isId ? 'Ambil foto / pilih dari galeri' : 'Take photo / gallery'}">
               ${icon('image', 19)}
               <input id="input-food-photo" type="file" accept="image/*" capture="environment" style="display:none" />
             </label>
 
-            <button id="btn-scan-analyze" class="fm-s3-shutter-main" type="button" aria-label="Scan meal">
+            <button id="btn-scan-analyze" class="fm-s3-shutter-main" type="button" ${isAnalyzing ? 'disabled' : ''} title="${isId ? 'Foto & Analisis Makanan' : 'Capture & Analyze Meal'}">
               <span class="fm-s3-shutter-core"></span>
             </button>
 
-            <button id="btn-toggle-scan-history" class="fm-s3-sub-btn ${showScanHistory ? 'is-on' : ''}" type="button" aria-label="Scan history">
+            <button id="btn-toggle-scan-history" class="fm-s3-sub-btn ${showScanHistory ? 'is-on' : ''}" type="button" title="${isId ? 'Riwayat Scan' : 'Scan History'}">
               ${icon('history', 19)}
             </button>
           </div>
 
-          <!-- Preset Meal Switcher Pills -->
-          <div class="hw2-pill-strip">
-            ${SCAN_TEMPLATES.map(
-              (item, idx) => `
-                <button class="fm-pill-tab ${idx === selectedTemplateIdx ? 'is-active' : ''}" type="button" data-scan-tpl="${idx}">
-                  ${escapeHtml(isId ? item.nameId.split(',')[0]! : item.nameEn.split(',')[0]!)}
-                </button>
-              `,
-            ).join('')}
-          </div>
+          <!-- REAL ANALYSIS RESULT CARD -->
+          ${
+            isAnalyzing
+              ? `<div class="fm-glass-card fm-s3-analysis stack-sm" style="text-align:center">
+                  <div class="fm-s3-done-title" style="justify-content:center">
+                    <span class="fm-s3-spark">${icon('sparkles', 18)}</span>
+                    <span>${isId ? 'AI Vision Sedang Menganalisis Foto Anda...' : 'AI Vision Analyzing Your Food Photo...'}</span>
+                  </div>
+                  <div class="small muted">${isId ? 'Mendeteksi setiap jenis makanan, estimasi gram, kalori & makronutrisi.' : 'Detecting every visible food item, gram portion, calories & macros.'}</div>
+                </div>`
+              : hasRealResult
+                ? `<div class="fm-glass-card fm-s3-analysis stack-sm">
+                    <div class="row-between">
+                      <div class="row" style="gap:9px">
+                        <span class="fm-s3-spark">${icon('sparkles', 18)}</span>
+                        <div>
+                          <div class="fm-s3-done-title">
+                            <span>AI Analysis Complete</span>
+                            <span class="fm-s2-chk" style="width:16px;height:16px;font-size:10px">&#10003;</span>
+                          </div>
+                          <div class="small muted" style="font-size:11.5px">${escapeHtml(visionResult!.dishName ?? '')} &bull; ${visionResult!.confidencePct ?? 92}%</div>
+                        </div>
+                      </div>
+                      <button id="btn-rescan-live" class="btn btn-sm btn-pill" type="button">${isId ? 'Scan Ulang' : 'Rescan'}</button>
+                    </div>
+
+                    <div class="fm-s3-kcal-hero">
+                      <span class="fm-s3-flame">${icon('flame', 22)}</span>
+                      <div>
+                        <div class="small muted" style="font-size:11px">${isId ? 'Total Estimasi Kalori' : 'Total Estimated Calories'}</div>
+                        <div class="fm-s3-kcal-val tabular"><strong>${scaledKcal}</strong> <span>kcal</span></div>
+                      </div>
+                    </div>
+
+                    <div class="fm-s3-macro-3">
+                      <div class="fm-s3-mcard is-cyan">
+                        <div class="fm-s3-mhead"><span class="fm-s3-mring is-cyan">${icon('dumbbell', 12)}</span><span>Protein</span></div>
+                        <div class="fm-s3-mval tabular">${scaledProt}g</div>
+                        <div class="fm-s3-mpct tabular">${pShare}%</div>
+                      </div>
+                      <div class="fm-s3-mcard is-amber">
+                        <div class="fm-s3-mhead"><span class="fm-s3-mring is-amber">${icon('leaf', 12)}</span><span>Carbs</span></div>
+                        <div class="fm-s3-mval tabular">${scaledCarb}g</div>
+                        <div class="fm-s3-mpct tabular">${cShare}%</div>
+                      </div>
+                      <div class="fm-s3-mcard is-purple">
+                        <div class="fm-s3-mhead"><span class="fm-s3-mring is-purple">${icon('droplet', 12)}</span><span>Fats</span></div>
+                        <div class="fm-s3-mval tabular">${scaledFat}g</div>
+                        <div class="fm-s3-mpct tabular">${fShare}%</div>
+                      </div>
+                    </div>
+
+                    <!-- Portion Multiplier -->
+                    <div class="row-between small" style="padding-top:4px">
+                      <span class="muted">${isId ? 'Sesuaikan Porsi:' : 'Adjust Portion:'}</span>
+                      <div class="row" style="gap:5px">
+                        ${[0.5, 1, 1.5, 2]
+                          .map(
+                            (mult) =>
+                              `<button class="fm-pill-tab ${portionScale === mult ? 'is-active' : ''}" style="min-height:28px;padding:3px 10px;font-size:11.5px" type="button" data-portion-scale="${mult}">${mult}x</button>`,
+                          )
+                          .join('')}
+                      </div>
+                    </div>
+
+                    ${
+                      detectedItems.length > 0
+                        ? `<div class="stack-sm" style="gap:5px;padding-top:4px">
+                            ${detectedItems
+                              .map(
+                                (it) => `
+                                  <div class="panel-alt row-between small tabular" style="padding:7px 10px">
+                                    <strong>${escapeHtml(it.name)} (${Math.round(it.grams * portionScale)}g)</strong>
+                                    <span class="muted">${Math.round(it.kcal * portionScale)} kcal &bull; P ${Math.round(it.proteinG * portionScale)}g</span>
+                                  </div>
+                                `,
+                              )
+                              .join('')}
+                          </div>`
+                        : ''
+                    }
+
+                    ${visionResult?.notes ? `<div class="small muted">${escapeHtml(visionResult.notes)}</div>` : ''}
+
+                    <button id="btn-log-scanned-meal" class="fm-lime-btn" type="button" style="width:100%">
+                      ${icon('check', 16)}
+                      <span>${isId ? 'Simpan Hasil Scan ke Nutrisi Hari Ini' : "Save Scanned Meal to Today's Log"}</span>
+                    </button>
+                  </div>`
+                : visionResult && !visionResult.ok
+                  ? `<div class="fm-glass-card fm-s3-analysis stack-sm">
+                      <div class="row-between">
+                        <strong style="color:var(--amber)">${
+                          visionResult.code === 'AI_KEY_NOT_CONFIGURED'
+                            ? isId ? 'Aktifkan Gemini AI Vision (1 Menit, Gratis)' : 'Enable Gemini AI Vision (Free)'
+                            : isId ? 'Mode Pencocokan Cepat' : 'Quick Meal Match'
+                        }</strong>
+                        <button id="btn-rescan-live" class="btn btn-sm btn-pill" type="button">${isId ? 'Buka Kamera' : 'Camera'}</button>
+                      </div>
+                      <p class="small muted" style="margin:0">${escapeHtml(scanStatusMsg)}</p>
+                      ${
+                        visionResult.code === 'AI_KEY_NOT_CONFIGURED'
+                          ? `<button id="btn-goto-ai-settings" class="fm-lime-btn" type="button" style="width:100%">
+                              ${icon('sliders', 15)} <span>${isId ? 'Buka Profil → Masukkan Gemini API Key' : 'Open Profile → Set Gemini API Key'}</span>
+                            </button>`
+                          : ''
+                      }
+                      <hr class="divider" />
+                      <div class="small" style="font-weight:700">${isId ? 'Atau catat makanan dari foto Anda sekarang:' : 'Or quick-log the meal from your photo now:'}</div>
+                      <input id="scan-quick-search" class="input" type="search" placeholder="${isId ? 'Cari nasi, ayam, telur, tempe, salmon...' : 'Search rice, chicken, eggs, salmon...'}" value="${escapeHtml(manualSearch)}" />
+                      <div class="meal-preset-grid">
+                        ${quickMatches
+                          .map(
+                            (m) => `
+                              <button class="meal-chip-btn" type="button" data-quick-scan-log="${escapeHtml(m.id)}">
+                                <div class="meal-chip-title">${escapeHtml(isId ? m.nameId : m.nameEn)}</div>
+                                <div class="meal-chip-meta tabular">${escapeHtml(m.portion)} &bull; ${m.kcal} kcal &bull; <strong>${m.proteinG}g P</strong></div>
+                              </button>
+                            `,
+                          )
+                          .join('')}
+                      </div>
+                    </div>`
+                  : visionResult?.ok && visionResult.isFood === false
+                    ? `<div class="fm-glass-card fm-s3-analysis stack-sm" style="text-align:center">
+                        <strong style="color:var(--amber)">${isId ? 'Makanan Tidak Terdeteksi' : 'No Food Detected'}</strong>
+                        <p class="small muted" style="margin:0">${escapeHtml(scanStatusMsg)}</p>
+                        <button id="btn-rescan-live" class="fm-lime-btn" type="button" style="width:100%">
+                          ${icon('camera', 16)} <span>${isId ? 'Buka Kamera & Scan Ulang' : 'Open Camera & Rescan'}</span>
+                        </button>
+                      </div>`
+                    : `<div class="fm-glass-card fm-s3-analysis stack-sm">
+                        <div class="row-between">
+                          <div class="row" style="gap:8px">
+                            <span class="fm-s3-spark">${icon('sparkles', 17)}</span>
+                            <strong>${isId ? 'Siap Memindai Makanan Asli' : 'Ready to Scan Real Food'}</strong>
+                          </div>
+                          <span class="fm-chip-cyan">${aiStatus.configured ? 'Gemini Vision ON' : 'Live Cam'}</span>
+                        </div>
+                        <p class="small muted" style="margin:0">${
+                          isId
+                            ? 'Arahkan kamera ke piring makanan Anda lalu tekan tombol shutter hijau-cyan di atas. AI Vision akan mendeteksi setiap bahan makanan, estimasi gram, kalori, dan makronutrisi secara otomatis.'
+                            : 'Point your camera at your meal and tap the neon shutter above. AI Vision detects every visible ingredient, gram weight, calories, and macros automatically.'
+                        }</p>
+                        ${
+                          !aiStatus.configured && aiStatus.checked
+                            ? `<button id="btn-goto-ai-settings" class="btn btn-sm" type="button" style="width:100%">
+                                ${icon('sliders', 14)} <span>${isId ? 'Atur Gemini API Key Gratis di Profil (Admin)' : 'Configure Free Gemini API Key in Profile (Admin)'}</span>
+                              </button>`
+                            : ''
+                        }
+                        ${scanStatusMsg ? `<div class="small accent-text" style="font-weight:700">${escapeHtml(scanStatusMsg)}</div>` : ''}
+                      </div>`
+          }
 
           ${
             showScanHistory
@@ -451,8 +690,8 @@ export function renderNutritionView(container: HTMLElement, ctx: AppContext): vo
       `;
 
       bindSwitcher();
-      bindScannerEvents(wellness, tpl, isId);
-      if (cameraActive && liveStream) {
+      bindScannerEvents(wellness, isId);
+      if (cameraActive && liveStream && !capturedDataUrl) {
         const video = container.querySelector<HTMLVideoElement>('#food-scan-video');
         if (video) {
           video.srcObject = liveStream;
@@ -512,7 +751,7 @@ export function renderNutritionView(container: HTMLElement, ctx: AppContext): vo
           <span class="fm-s3-icon-circle">${icon('calendar', 16)}</span>
         </div>
 
-        <!-- 1. Daily Caloric Dial + Remaining / Goal / Today Side Card (Exact Image 2 Right Top) -->
+        <!-- 1. Daily Caloric Dial + Remaining / Goal / Today Side Card -->
         <div class="fm-s4-hero-grid">
           <div class="fm-glass-card fm-s4-dial-card">
             ${buildDailyCaloriesDialSvg(intake.kcal, targets.calories, isId)}
@@ -542,10 +781,10 @@ export function renderNutritionView(container: HTMLElement, ctx: AppContext): vo
           </div>
         </div>
 
-        <!-- 2. Macronutrient Progress Bars (Exact Image 2 Colors: Cyan / Amber / Purple) -->
+        <!-- 2. Macronutrient Progress Bars (Cyan / Amber / Purple) -->
         <div class="fm-glass-card stack-sm" style="padding:16px">
           <div class="row-between">
-            <h2 style="margin:0;font-size:15.5px">${isId ? 'Macronutrient Progress' : 'Macronutrient Progress'}</h2>
+            <h2 style="margin:0;font-size:15.5px">Macronutrient Progress</h2>
             <span class="small muted">Grams (g)</span>
           </div>
 
@@ -565,7 +804,7 @@ export function renderNutritionView(container: HTMLElement, ctx: AppContext): vo
             <span class="fm-s4-micon is-amber">${icon('leaf', 16)}</span>
             <div class="fm-s4-mbody">
               <div class="row-between small">
-                <strong style="color:#F59E0B">${isId ? 'Carbohydrates' : 'Carbohydrates'}</strong>
+                <strong style="color:#F59E0B">Carbohydrates</strong>
                 <span class="tabular muted">${intake.carbsG} / ${targets.carbsG}g</span>
                 <strong class="tabular">${carbPct}%</strong>
               </div>
@@ -577,7 +816,7 @@ export function renderNutritionView(container: HTMLElement, ctx: AppContext): vo
             <span class="fm-s4-micon is-purple">${icon('droplet', 16)}</span>
             <div class="fm-s4-mbody">
               <div class="row-between small">
-                <strong style="color:#A855F7">${isId ? 'Fats' : 'Fats'}</strong>
+                <strong style="color:#A855F7">Fats</strong>
                 <span class="tabular muted">${intake.fatG} / ${targets.fatG}g</span>
                 <strong class="tabular">${fatPct}%</strong>
               </div>
@@ -586,10 +825,10 @@ export function renderNutritionView(container: HTMLElement, ctx: AppContext): vo
           </div>
         </div>
 
-        <!-- 3. Micronutrients Daily Goal Checklist (Exact Image 2 Right!) -->
+        <!-- 3. Micronutrients Daily Goal Checklist -->
         <div class="fm-glass-card stack-sm" style="padding:16px">
           <div class="row-between">
-            <h2 style="margin:0;font-size:15.5px">${isId ? 'Micronutrients' : 'Micronutrients'}</h2>
+            <h2 style="margin:0;font-size:15.5px">Micronutrients</h2>
             <span class="small muted">${isId ? 'Target Harian' : 'Daily Goal'}</span>
           </div>
           <div class="fm-micro-list">
@@ -608,10 +847,10 @@ export function renderNutritionView(container: HTMLElement, ctx: AppContext): vo
           </div>
         </div>
 
-        <!-- 4. Weekly Intake Vertical Bar Chart (Exact Image 2 Right Bottom!) -->
+        <!-- 4. Weekly Intake Vertical Bar Chart -->
         <div class="fm-glass-card stack-sm" style="padding:16px">
           <div class="row-between">
-            <h2 style="margin:0;font-size:15.5px">${isId ? 'Weekly Intake' : 'Weekly Intake'}</h2>
+            <h2 style="margin:0;font-size:15.5px">Weekly Intake</h2>
             <span class="small muted">Calories (kcal)</span>
           </div>
           ${buildWeeklyIntakeBarSvg(ctx.wellnessLogs, ctx.todayISO, targets.calories, isId)}
@@ -986,26 +1225,148 @@ export function renderNutritionView(container: HTMLElement, ctx: AppContext): vo
     });
     container.querySelector('#nut-tab-scanner')?.addEventListener('click', () => {
       activeMode = 'scanner';
+      autoCamAttempted = false;
       scanStatusMsg = '';
       paint();
     });
   };
 
-  const bindScannerEvents = (
-    wellness: DailyWellnessLog,
-    tpl: ScanMealTemplate,
-    isId: boolean,
-  ) => {
+  const handleUploadedFile = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') return;
+      const img = new Image();
+      img.onload = () => {
+        const resized = resizeSourceToJpegBase64(img, 768);
+        if (resized) {
+          void runRealVisionAnalysis(resized.dataUrl, resized.base64);
+        }
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const bindScannerEvents = (wellness: DailyWellnessLog, isId: boolean) => {
     container.querySelector('#btn-jump-analytics')?.addEventListener('click', () => {
       stopScannerCamera();
       activeMode = 'analytics';
       paint();
     });
 
+    container.querySelector('#btn-goto-ai-settings')?.addEventListener('click', () => {
+      stopScannerCamera();
+      ctx.navigate('settings');
+    });
+
     container.querySelector('#btn-toggle-scan-history')?.addEventListener('click', () => {
       showScanHistory = !showScanHistory;
       paint();
     });
+
+    container.querySelector('#btn-enable-live-cam')?.addEventListener('click', () => {
+      void startLiveCamera('environment');
+    });
+
+    container.querySelector('#btn-rescan-live')?.addEventListener('click', () => {
+      void startLiveCamera(cameraFacing);
+    });
+
+    container.querySelector('#btn-flip-foodcam')?.addEventListener('click', () => {
+      if (cameraActive && !capturedDataUrl) {
+        const nextFacing = cameraFacing === 'environment' ? 'user' : 'environment';
+        void startLiveCamera(nextFacing);
+      } else {
+        void startLiveCamera('environment');
+      }
+    });
+
+    const onFileChange = (ev: Event) => {
+      const file = (ev.currentTarget as HTMLInputElement).files?.[0];
+      if (file) handleUploadedFile(file);
+    };
+    container.querySelector<HTMLInputElement>('#input-food-photo')?.addEventListener('change', onFileChange);
+    container.querySelector<HTMLInputElement>('#input-food-photo-inline')?.addEventListener('change', onFileChange);
+
+    // REAL SHUTTER: captures live video frame OR prompts camera/photo if not streaming yet!
+    container.querySelector('#btn-scan-analyze')?.addEventListener('click', () => {
+      if (isAnalyzing) return;
+      if (cameraActive && !capturedDataUrl) {
+        const video = container.querySelector<HTMLVideoElement>('#food-scan-video');
+        if (video && video.videoWidth > 0) {
+          const snapped = resizeSourceToJpegBase64(video, 768);
+          if (snapped) {
+            void runRealVisionAnalysis(snapped.dataUrl, snapped.base64);
+            return;
+          }
+        }
+      }
+      if (capturedDataUrl) {
+        // Re-open live camera for a new real capture
+        void startLiveCamera(cameraFacing);
+      } else {
+        void startLiveCamera('environment');
+      }
+    });
+
+    for (const btn of container.querySelectorAll<HTMLButtonElement>('[data-portion-scale]')) {
+      btn.addEventListener('click', () => {
+        portionScale = Number(btn.dataset['portionScale'] ?? 1);
+        paint();
+      });
+    }
+
+    container.querySelector('#btn-log-scanned-meal')?.addEventListener('click', async () => {
+      if (!visionResult?.ok) return;
+      const kcal = Math.round((visionResult.totalKcal ?? 0) * portionScale);
+      const proteinG = Math.round((visionResult.proteinG ?? 0) * portionScale);
+      const carbsG = Math.round((visionResult.carbsG ?? 0) * portionScale);
+      const fatG = Math.round((visionResult.fatG ?? 0) * portionScale);
+      const entry: MealLogEntry = {
+        id: `ml_ai_${Date.now()}`,
+        name: `${visionResult.dishName ?? 'Scanned Meal'}${portionScale !== 1 ? ` (${portionScale}x)` : ''}`,
+        kcal,
+        proteinG,
+        carbsG,
+        fatG,
+        loggedAtISO: new Date().toISOString(),
+      };
+      wellness.meals.unshift(entry);
+      scanStatusMsg = isId
+        ? `Tersimpan! +${kcal} kcal (+${proteinG}g protein) masuk ke Nutrition Analytics.`
+        : `Saved! +${kcal} kcal (+${proteinG}g protein) added to Nutrition Analytics.`;
+      visionResult = null;
+      capturedDataUrl = null;
+      await persistWellness(wellness);
+    });
+
+    container.querySelector<HTMLInputElement>('#scan-quick-search')?.addEventListener('input', (ev) => {
+      manualSearch = (ev.target as HTMLInputElement).value;
+      paint();
+    });
+
+    for (const btn of container.querySelectorAll<HTMLButtonElement>('[data-quick-scan-log]')) {
+      btn.addEventListener('click', async () => {
+        const preset = INDONESIAN_MEAL_PRESETS.find((p) => p.id === btn.dataset['quickScanLog']);
+        if (!preset) return;
+        const entry: MealLogEntry = {
+          id: `ml_q_${Date.now()}`,
+          name: isId ? preset.nameId : preset.nameEn,
+          kcal: preset.kcal,
+          proteinG: preset.proteinG,
+          carbsG: preset.carbsG,
+          fatG: preset.fatG,
+          loggedAtISO: new Date().toISOString(),
+        };
+        wellness.meals.unshift(entry);
+        scanStatusMsg = isId
+          ? `Tersimpan! +${preset.kcal} kcal (${preset.nameId}) masuk ke log hari ini.`
+          : `Saved! +${preset.kcal} kcal (${preset.nameEn}) logged for today.`;
+        visionResult = null;
+        capturedDataUrl = null;
+        await persistWellness(wellness);
+      });
+    }
 
     for (const btn of container.querySelectorAll<HTMLButtonElement>('[data-del-meal]')) {
       btn.addEventListener('click', () => {
@@ -1014,94 +1375,6 @@ export function renderNutritionView(container: HTMLElement, ctx: AppContext): vo
         void persistWellness(wellness);
       });
     }
-
-    container.querySelector('#btn-toggle-live-foodcam')?.addEventListener('click', async () => {
-      if (cameraActive) {
-        stopScannerCamera();
-        paint();
-        return;
-      }
-      if (!navigator.mediaDevices?.getUserMedia) {
-        scanStatusMsg = isId
-          ? 'Kamera live tidak tersedia — pilih tombol Galeri atau Pratinjau AR.'
-          : 'Live camera unavailable — use Gallery upload or AR preview.';
-        paint();
-        return;
-      }
-      try {
-        liveStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' } },
-          audio: false,
-        });
-        cameraActive = true;
-        scanStatusMsg = isId ? 'Arahkan kotak AR ke piring lalu tekan tombol shutter.' : 'Aim AR boxes at your plate and tap shutter.';
-        paint();
-      } catch {
-        scanStatusMsg = isId
-          ? 'Izin kamera ditolak — pilih tombol Galeri atau Pratinjau AR.'
-          : 'Camera permission denied — choose Gallery or AR preview.';
-        paint();
-      }
-    });
-
-    container.querySelector<HTMLInputElement>('#input-food-photo')?.addEventListener('change', (ev) => {
-      const file = (ev.currentTarget as HTMLInputElement).files?.[0];
-      if (!file) return;
-      stopScannerCamera();
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === 'string') {
-          uploadedPreviewUrl = reader.result;
-          scanningAnim = true;
-          scanStatusMsg = isId ? 'Menganalisis bahan & makronutrisi dari foto...' : 'Analyzing food items & macros from photo...';
-          paint();
-          window.setTimeout(() => {
-            scanningAnim = false;
-            scanStatusMsg = isId ? 'Analisis selesai! Tekan Simpan untuk mencatat.' : 'Analysis complete! Tap Log to save.';
-            paint();
-          }, 800);
-        }
-      };
-      reader.readAsDataURL(file);
-    });
-
-    container.querySelector('#btn-scan-analyze')?.addEventListener('click', () => {
-      scanningAnim = true;
-      scanStatusMsg = isId ? 'Memindai bahan makanan secara volumetrik...' : 'Scanning volumetric food items...';
-      paint();
-      window.setTimeout(() => {
-        scanningAnim = false;
-        scanStatusMsg = isId
-          ? `Terdeteksi: ${tpl.kcal} kcal • Protein ${tpl.proteinG}g • Karbo ${tpl.carbsG}g • Lemak ${tpl.fatG}g`
-          : `Detected: ${tpl.kcal} kcal • Protein ${tpl.proteinG}g • Carbs ${tpl.carbsG}g • Fats ${tpl.fatG}g`;
-        paint();
-      }, 700);
-    });
-
-    for (const btn of container.querySelectorAll<HTMLButtonElement>('[data-scan-tpl]')) {
-      btn.addEventListener('click', () => {
-        selectedTemplateIdx = Number(btn.dataset['scanTpl'] ?? 0);
-        scanStatusMsg = '';
-        paint();
-      });
-    }
-
-    container.querySelector('#btn-log-scanned-meal')?.addEventListener('click', async () => {
-      const entry: MealLogEntry = {
-        id: `ml_scan_${Date.now()}`,
-        name: isId ? tpl.nameId : tpl.nameEn,
-        kcal: tpl.kcal,
-        proteinG: tpl.proteinG,
-        carbsG: tpl.carbsG,
-        fatG: tpl.fatG,
-        loggedAtISO: new Date().toISOString(),
-      };
-      wellness.meals.unshift(entry);
-      scanStatusMsg = isId
-        ? `Tersimpan! +${tpl.kcal} kcal (+${tpl.proteinG}g protein) masuk ke Nutrition Analytics.`
-        : `Saved! +${tpl.kcal} kcal (+${tpl.proteinG}g protein) added to Nutrition Analytics.`;
-      await persistWellness(wellness);
-    });
   };
 
   paint();

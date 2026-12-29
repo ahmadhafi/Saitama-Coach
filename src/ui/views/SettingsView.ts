@@ -51,6 +51,23 @@ export function renderSettingsView(
         </div>
         ${sync.user.isAdmin ? `
         <div class="panel stack-sm">
+          <div class="kicker">Admin &bull; AI Food Vision</div>
+          <div class="row-between">
+            <h2 style="margin:0">${isId ? 'Kamera AI Scanner (Gemini Vision)' : 'AI Food Vision (Gemini)'}</h2>
+            <span id="ai-vision-badge" class="fm-chip-cyan">${isId ? 'Memeriksa...' : 'Checking...'}</span>
+          </div>
+          <p class="small muted" style="margin:0">${
+            isId
+              ? 'Masukkan Gemini API Key gratis dari Google AI Studio (aistudio.google.com/apikey) agar kamera Live AI Food Scanner dapat mengenali makanan apapun di piring Anda secara nyata. Key disimpan aman di server cPanel di luar public_html.'
+              : 'Enter a free Gemini API Key from Google AI Studio (aistudio.google.com/apikey) so the live camera AI Food Scanner recognizes any real dish on your plate. Saved privately outside public_html.'
+          }</p>
+          <div class="row" style="gap:8px;flex-wrap:wrap">
+            <input id="admin-gemini-key" class="input" type="password" placeholder="AIza..." autocomplete="off" style="flex:1;min-width:180px" />
+            <button id="btn-save-ai-key" class="btn btn-primary btn-sm" type="button">${isId ? 'Simpan API Key' : 'Save API Key'}</button>
+          </div>
+          <div id="ai-key-msg" class="small muted"></div>
+        </div>
+        <div class="panel stack-sm">
           <div class="kicker">Admin</div>
           <h2 style="margin:0">${isId ? 'Anggota' : 'Members'}</h2>
           <div id="admin-list" class="stack-sm small muted">${isId ? 'Memuat...' : 'Loading...'}</div>
@@ -399,6 +416,33 @@ export function renderSettingsView(
       });
     };
     void loadAdmin();
+
+    // Load & bind Admin AI Food Vision (Gemini API Key) config
+    const aiBadge = container.querySelector<HTMLElement>('#ai-vision-badge');
+    const aiKeyMsg = container.querySelector<HTMLElement>('#ai-key-msg');
+    void ctx.syncClient.fetchAiVisionStatus().then((st) => {
+      if (!aiBadge) return;
+      aiBadge.textContent = st.configured
+        ? isId ? `Aktif (${st.model ?? 'gemini-2.5-flash'})` : `Active (${st.model ?? 'gemini-2.5-flash'})`
+        : isId ? 'Belum Diatur' : 'Not Configured';
+    });
+    container.querySelector('#btn-save-ai-key')?.addEventListener('click', async () => {
+      const keyInput = container.querySelector<HTMLInputElement>('#admin-gemini-key');
+      const key = keyInput?.value.trim() ?? '';
+      if (!key) {
+        if (aiKeyMsg) aiKeyMsg.textContent = isId ? 'Masukkan Gemini API Key terlebih dahulu.' : 'Enter your Gemini API Key first.';
+        return;
+      }
+      if (aiKeyMsg) aiKeyMsg.textContent = isId ? 'Menyimpan ke server...' : 'Saving to server...';
+      const r = await ctx.syncClient.adminSaveAiConfig(key, 'gemini-2.5-flash');
+      if (r.ok) {
+        if (keyInput) keyInput.value = '';
+        if (aiBadge) aiBadge.textContent = isId ? 'Aktif (gemini-2.5-flash)' : 'Active (gemini-2.5-flash)';
+        if (aiKeyMsg) aiKeyMsg.textContent = isId ? 'Berhasil! Kamera Live AI Food Scanner kini aktif mengenali makanan nyata.' : 'Saved! Live Camera AI Food Scanner is now active.';
+      } else if (aiKeyMsg) {
+        aiKeyMsg.textContent = r.error ?? (isId ? 'Gagal menyimpan API Key.' : 'Failed to save API Key.');
+      }
+    });
   }
 
   container.querySelector('#btn-settings-signout')?.addEventListener('click', async () => {

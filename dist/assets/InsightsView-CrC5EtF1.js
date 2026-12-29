@@ -1,4 +1,4 @@
-import{A as e,C as t,D as n,E as r,I as i,M as a,S as o,T as d,c,h,k,l,m as ee,n as f,o as p,p as m,s,u,v as _}from"./index-D1ZZxrMR.js";import{n as v,o as y}from"./nutrition-CAHW0Vk8.js";function b(e,t=10){let n=t,r=2,a=()=>{let t=i()===`id`,o=p(n,r),d=o.platesPerSideKg.length>0?o.platesPerSideKg.map(e=>`<span class="plate-pill tabular">${e} kg</span>`).join(``):`<span class="small muted">${t?`Batang kosong saja`:`Empty bar only`}</span>`;e.innerHTML=`
+import{A as e,C as t,D as n,E as r,I as i,M as a,S as o,T as d,c,h,k,l,m as ee,n as f,o as p,p as m,s,u,v as _}from"./index-pEoUbsPz.js";import{n as v,o as y}from"./nutrition-CAHW0Vk8.js";function b(e,t=10){let n=t,r=2,a=()=>{let t=i()===`id`,o=p(n,r),d=o.platesPerSideKg.length>0?o.platesPerSideKg.map(e=>`<span class="plate-pill tabular">${e} kg</span>`).join(``):`<span class="small muted">${t?`Batang kosong saja`:`Empty bar only`}</span>`;e.innerHTML=`
       <div class="fm-glass-card stack-sm" style="padding:16px">
         <div class="row-between">
           <div>

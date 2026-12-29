@@ -648,9 +648,75 @@ export class SyncClient {
   async sendPartnerNudge(
     toUserId: string,
     message: string,
-    emoji = '💪',
+    emoji = 'GO',
   ): Promise<{ ok: boolean; error?: string }> {
     return this.postJson('nudge', { toUserId, message, emoji });
+  }
+
+  async fetchAiVisionStatus(): Promise<{
+    ok: boolean;
+    configured: boolean;
+    model?: string;
+    isAdmin?: boolean;
+  }> {
+    if (!this.status.available || !this.getToken()) {
+      return { ok: false, configured: false };
+    }
+    try {
+      const res = await fetch(this.apiUrl('ai/status'), {
+        headers: this.authHeaders(),
+        cache: 'no-store',
+      });
+      if (!res.ok) return { ok: false, configured: false };
+      return (await res.json()) as {
+        ok: boolean;
+        configured: boolean;
+        model?: string;
+        isAdmin?: boolean;
+      };
+    } catch {
+      return { ok: false, configured: false };
+    }
+  }
+
+  async adminSaveAiConfig(
+    geminiApiKey: string,
+    model = 'gemini-2.5-flash',
+  ): Promise<{ ok: boolean; configured?: boolean; error?: string }> {
+    return this.postJson('admin/ai-config', { geminiApiKey, model });
+  }
+
+  async analyzeFoodPhoto(
+    imageBase64: string,
+    mimeType: 'image/jpeg' | 'image/png' | 'image/webp' = 'image/jpeg',
+    lang: 'id' | 'en' = 'id',
+  ): Promise<FoodVisionAnalysisResponse> {
+    if (!this.status.available || !this.getToken()) {
+      return {
+        ok: false,
+        code: 'OFFLINE_OR_GUEST',
+        error: lang === 'id'
+          ? 'Masuk akun online agar foto makanan dapat dianalisis langsung oleh AI Vision.'
+          : 'Sign in online so live food photos can be analyzed by AI Vision.',
+      };
+    }
+    try {
+      const res = await fetch(this.apiUrl('food/analyze'), {
+        method: 'POST',
+        headers: this.authHeaders(),
+        body: JSON.stringify({ imageBase64, mimeType, lang }),
+      });
+      const data = (await res.json()) as FoodVisionAnalysisResponse;
+      return data;
+    } catch {
+      return {
+        ok: false,
+        code: 'NETWORK_ERROR',
+        error: lang === 'id'
+          ? 'Tidak dapat terhubung ke server AI Vision. Cek koneksi internet.'
+          : 'Could not reach AI Vision server. Check your connection.',
+      };
+    }
   }
 
   async adminListUsers(): Promise<AdminUserRow[] | null> {
@@ -715,4 +781,31 @@ export class SyncClient {
       return null;
     }
   }
+}
+
+export interface FoodVisionDetectedItem {
+  name: string;
+  grams: number;
+  kcal: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+  box_2d: [number, number, number, number] | null;
+}
+
+export interface FoodVisionAnalysisResponse {
+  ok: boolean;
+  code?: string;
+  error?: string;
+  provider?: 'gemini_vision' | 'local_vision';
+  model?: string;
+  isFood?: boolean;
+  dishName?: string;
+  confidencePct?: number;
+  totalKcal?: number;
+  proteinG?: number;
+  carbsG?: number;
+  fatG?: number;
+  notes?: string;
+  items?: FoodVisionDetectedItem[];
 }

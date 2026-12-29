@@ -979,4 +979,216 @@ if ($method === 'GET' && $route === 'leaderboard') {
     sendJson(200, ['ok' => true, 'todayISO' => $todayISO, 'team' => $team, 'members' => $members, 'nudges' => $recentNudges]);
 }
 
+// =====================================================================
+// REAL AI FOOD VISION (Gemini 2.5 Flash Multimodal via native PHP cURL)
+// =====================================================================
+function loadAiConfig(string $dataDir): array {
+    $cfg = readJsonFile($dataDir . '/ai_config.json');
+    $envKey = getenv('GEMINI_API_KEY');
+    $key = '';
+    if (is_array($cfg) && is_string($cfg['geminiApiKey'] ?? null) && trim($cfg['geminiApiKey']) !== '') {
+        $key = trim($cfg['geminiApiKey']);
+    } elseif (is_string($envKey) && trim($envKey) !== '') {
+        $key = trim($envKey);
+    }
+    $model = (is_array($cfg) && is_string($cfg['model'] ?? null) && trim($cfg['model']) !== '')
+        ? trim($cfg['model'])
+        : 'gemini-2.5-flash';
+    return ['geminiApiKey' => $key, 'model' => $model];
+}
+
+if ($method === 'GET' && $route === 'ai/status') {
+    $user = authenticateRequest($usersDb);
+    if (!$user) sendJson(401, ['error' => 'Please sign in.']);
+    $cfg = loadAiConfig($DATA_DIR);
+    sendJson(200, [
+        'ok' => true,
+        'configured' => $cfg['geminiApiKey'] !== '',
+        'model' => $cfg['model'],
+        'isAdmin' => ($user['role'] ?? 'member') === 'admin',
+    ]);
+}
+
+if ($method === 'POST' && $route === 'admin/ai-config') {
+    $user = authenticateRequest($usersDb);
+    if (!$user || ($user['role'] ?? 'member') !== 'admin') {
+        sendJson(403, ['error' => 'Admin access required.']);
+    }
+    $body = readBodyJson();
+    $apiKey = trim((string)($body['geminiApiKey'] ?? ''));
+    $model = trim((string)($body['model'] ?? 'gemini-2.5-flash'));
+    if (!preg_match('/^[a-zA-Z0-9._-]{3,64}$/', $model)) {
+        $model = 'gemini-2.5-flash';
+    }
+    $aiFile = $DATA_DIR . '/ai_config.json';
+    withFileLock('ai_config', function () use ($aiFile, $apiKey, $model): void {
+        writeJsonAtomic($aiFile, [
+            'geminiApiKey' => $apiKey,
+            'model' => $model,
+            'updatedAtISO' => gmdate('Y-m-d\TH:i:s.000\Z'),
+        ]);
+    });
+    sendJson(200, [
+        'ok' => true,
+        'configured' => $apiKey !== '',
+        'model' => $model,
+    ]);
+}
+
+if ($method === 'POST' && $route === 'food/analyze') {
+    $user = authenticateRequest($usersDb);
+    if (!$user) sendJson(401, ['error' => 'Please sign in.']);
+    checkAuthRateLimit('food_scan_' . (string)$user['id'], 30, 900);
+
+    $cfg = loadAiConfig($DATA_DIR);
+    if ($cfg['geminiApiKey'] === '') {
+        sendJson(200, [
+            'ok' => false,
+            'code' => 'AI_KEY_NOT_CONFIGURED',
+            'error' => 'Gemini API Key belum diatur oleh Admin di menu Profil -> AI Food Vision.',
+        ]);
+    }
+    if (!function_exists('curl_init')) {
+        sendJson(500, ['ok' => false, 'error' => 'Server PHP cURL extension is unavailable.']);
+    }
+
+    $body = readBodyJson();
+    $imgB64 = trim((string)($body['imageBase64'] ?? ''));
+    $mime = trim((string)($body['mimeType'] ?? 'image/jpeg'));
+    $lang = (string)($body['lang'] ?? 'id') === 'en' ? 'en' : 'id';
+
+    if (str_starts_with($imgB64, 'data:')) {
+        $parts = explode(',', $imgB64, 2);
+        $imgB64 = $parts[1] ?? '';
+    }
+    if ($imgB64 === '' || strlen($imgB64) > 3600000) {
+        sendJson(400, ['ok' => false, 'error' => 'Foto makanan tidak valid atau terlalu besar (maks 2.5 MB).']);
+    }
+    if (!in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true)) {
+        $mime = 'image/jpeg';
+    }
+
+    $langHint = $lang === 'id'
+        ? 'Use natural Indonesian names for Indonesian & general dishes (e.g., Nasi Putih, Dada Ayam Bakar, Tempe Goreng, Tumis Kangkung, Telur Dadar).'
+        : 'Use clear English food item names.';
+
+    $prompt = "You are a registered sports dietitian and computer-vision food nutrition analyst. "
+        . "Inspect the provided photo carefully. {$langHint} "
+        . "If the image does NOT contain any food or beverage, set isFood=false and items=[]. "
+        . "If food or drink is present, identify EVERY visible distinct food component on the plate/bowl/cup, estimate realistic portion weight in grams, "
+        . "provide accurate 2D bounding boxes in normalized 0..1000 coordinates as box_2d: [ymin, xmin, ymax, xmax] for each item, "
+        . "and calculate total calories (kcal), proteinG, carbsG, fatG, and estimated micronutrients (vitAPct, vitCPct, calciumPct, ironPct, magnesiumPct as % of daily value). "
+        . "Return ONLY valid JSON matching this exact schema: "
+        . "{\"isFood\":true,\"dishName\":\"string\",\"confidencePct\":92,\"totalKcal\":540,\"proteinG\":44,\"carbsG\":42,\"fatG\":18,\"notes\":\"short nutrition tip\",\"items\":[{\"name\":\"string\",\"grams\":150,\"kcal\":260,\"proteinG\":32,\"carbsG\":0,\"fatG\":12,\"box_2d\":[200,120,600,520]}]}";
+
+    $payload = [
+        'contents' => [
+            [
+                'role' => 'user',
+                'parts' => [
+                    ['text' => $prompt],
+                    [
+                        'inline_data' => [
+                            'mime_type' => $mime,
+                            'data' => $imgB64,
+                        ],
+                    ],
+                ],
+            ],
+        ],
+        'generationConfig' => [
+            'temperature' => 0.2,
+            'responseMimeType' => 'application/json',
+        ],
+    ];
+
+    $url = 'https://generativelanguage.googleapis.com/v1beta/models/'
+        . rawurlencode($cfg['model'])
+        . ':generateContent?key='
+        . rawurlencode($cfg['geminiApiKey']);
+
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 25,
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+        CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_SLASHES),
+    ]);
+    $rawResp = curl_exec($ch);
+    $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $curlErr = curl_error($ch);
+    curl_close($ch);
+
+    if ($rawResp === false || $httpCode >= 400) {
+        $errDetail = $curlErr !== '' ? $curlErr : "Gemini HTTP {$httpCode}";
+        if (is_string($rawResp)) {
+            $decodedErr = json_decode($rawResp, true);
+            if (is_array($decodedErr) && isset($decodedErr['error']['message'])) {
+                $errDetail = (string)$decodedErr['error']['message'];
+            }
+        }
+        sendJson(502, ['ok' => false, 'code' => 'AI_UPSTREAM_ERROR', 'error' => 'Gagal menghubungi AI Vision: ' . $errDetail]);
+    }
+
+    $respJson = json_decode((string)$rawResp, true);
+    $textOut = $respJson['candidates'][0]['content']['parts'][0]['text'] ?? '';
+    if (!is_string($textOut) || trim($textOut) === '') {
+        sendJson(502, ['ok' => false, 'error' => 'AI Vision tidak mengembalikan hasil analisis.']);
+    }
+
+    $cleanText = trim($textOut);
+    if (str_starts_with($cleanText, '```')) {
+        $cleanText = preg_replace('/^```(?:json)?\s*|\s*```$/i', '', $cleanText) ?? $cleanText;
+    }
+    $parsed = json_decode(trim($cleanText), true);
+    if (!is_array($parsed)) {
+        sendJson(502, ['ok' => false, 'error' => 'Format respons AI Vision tidak valid. Coba foto ulang dengan pencahayaan lebih jelas.']);
+    }
+
+    $isFood = (bool)($parsed['isFood'] ?? false);
+    $rawItems = is_array($parsed['items'] ?? null) ? $parsed['items'] : [];
+    $cleanItems = [];
+    foreach (array_slice($rawItems, 0, 8) as $it) {
+        if (!is_array($it)) continue;
+        $box = is_array($it['box_2d'] ?? null) && count($it['box_2d']) === 4
+            ? [
+                max(0, min(1000, (int)$it['box_2d'][0])),
+                max(0, min(1000, (int)$it['box_2d'][1])),
+                max(0, min(1000, (int)$it['box_2d'][2])),
+                max(0, min(1000, (int)$it['box_2d'][3])),
+            ]
+            : null;
+        $cleanItems[] = [
+            'name' => trim((string)($it['name'] ?? 'Makanan')),
+            'grams' => max(1, (int)round((float)($it['grams'] ?? 100))),
+            'kcal' => max(0, (int)round((float)($it['kcal'] ?? 0))),
+            'proteinG' => max(0, (int)round((float)($it['proteinG'] ?? 0))),
+            'carbsG' => max(0, (int)round((float)($it['carbsG'] ?? 0))),
+            'fatG' => max(0, (int)round((float)($it['fatG'] ?? 0))),
+            'box_2d' => $box,
+        ];
+    }
+
+    $sumKcal = max(0, (int)round((float)($parsed['totalKcal'] ?? array_sum(array_column($cleanItems, 'kcal')))));
+    $sumProt = max(0, (int)round((float)($parsed['proteinG'] ?? array_sum(array_column($cleanItems, 'proteinG')))));
+    $sumCarb = max(0, (int)round((float)($parsed['carbsG'] ?? array_sum(array_column($cleanItems, 'carbsG')))));
+    $sumFat = max(0, (int)round((float)($parsed['fatG'] ?? array_sum(array_column($cleanItems, 'fatG')))));
+
+    sendJson(200, [
+        'ok' => true,
+        'provider' => 'gemini_vision',
+        'model' => $cfg['model'],
+        'isFood' => $isFood,
+        'dishName' => trim((string)($parsed['dishName'] ?? ($cleanItems[0]['name'] ?? 'Makanan Terdeteksi'))),
+        'confidencePct' => max(50, min(99, (int)round((float)($parsed['confidencePct'] ?? 90)))),
+        'totalKcal' => $sumKcal,
+        'proteinG' => $sumProt,
+        'carbsG' => $sumCarb,
+        'fatG' => $sumFat,
+        'notes' => trim((string)($parsed['notes'] ?? '')),
+        'items' => $cleanItems,
+    ]);
+}
+
 sendJson(404, ['error' => 'API route not found.']);
