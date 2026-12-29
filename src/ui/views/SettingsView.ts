@@ -109,6 +109,64 @@ export function renderSettingsView(
             : 'Saved locally in IndexedDB and synced automatically when signed in to your server.'
         }</p>
 
+        <h3>${isId ? 'Profil Kesehatan & Nutrisi (Privat per Akun)' : 'Health & Nutrition Profile (Private per Account)'}</h3>
+        <div class="grid-2">
+          <div class="field">
+            <label for="set-sex">${isId ? 'Jenis Kelamin (untuk BMR & Body Fat)' : 'Sex (for BMR & Body Fat %)'}</label>
+            <select id="set-sex" class="select">
+              <option value="male" ${(p.sex ?? 'male') === 'male' ? 'selected' : ''}>${isId ? 'Pria' : 'Male'}</option>
+              <option value="female" ${p.sex === 'female' ? 'selected' : ''}>${isId ? 'Wanita' : 'Female'}</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="set-age">${isId ? 'Usia (tahun)' : 'Age (years)'}</label>
+            <input id="set-age" class="input tabular" type="number" min="15" max="85" value="${p.ageYears ?? 25}" />
+          </div>
+          <div class="field">
+            <label for="set-nut-goal">${isId ? 'Tujuan Nutrisi' : 'Nutrition Goal'}</label>
+            <select id="set-nut-goal" class="select">
+              <option value="cut" ${p.nutritionGoal === 'cut' ? 'selected' : ''}>${isId ? 'Bakar Lemak / Cutting (-400 kkal)' : 'Fat Loss / Cut (-400 kcal)'}</option>
+              <option value="maintain" ${(p.nutritionGoal ?? 'maintain') === 'maintain' ? 'selected' : ''}>${isId ? 'Jaga Berat & Bentuk Otot (Recomp)' : 'Maintain & Recomp'}</option>
+              <option value="lean_bulk" ${p.nutritionGoal === 'lean_bulk' ? 'selected' : ''}>${isId ? 'Naik Massa Otot / Lean Bulk (+250 kkal)' : 'Lean Bulk (+250 kcal)'}</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="set-activity">${isId ? 'Tingkat Aktivitas Harian' : 'Daily Activity Level'}</label>
+            <select id="set-activity" class="select">
+              <option value="sedentary" ${p.activityLevel === 'sedentary' ? 'selected' : ''}>${isId ? 'Banyak Duduk (Kantor)' : 'Sedentary (Desk Job)'}</option>
+              <option value="light" ${p.activityLevel === 'light' ? 'selected' : ''}>${isId ? 'Ringan (1–3× latihan/mg)' : 'Light (1–3×/wk)'}</option>
+              <option value="moderate" ${(p.activityLevel ?? 'moderate') === 'moderate' ? 'selected' : ''}>${isId ? 'Aktif (4–5× latihan/mg)' : 'Moderate (4–5×/wk)'}</option>
+              <option value="active" ${p.activityLevel === 'active' ? 'selected' : ''}>${isId ? 'Sangat Aktif (6–7×/mg)' : 'Very Active (6–7×/wk)'}</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="set-fasting">${isId ? 'Mode Puasa / Intermittent Fasting' : 'Fasting / IF Mode'}</label>
+            <select id="set-fasting" class="select">
+              <option value="none" ${(p.fastingMode ?? 'none') === 'none' ? 'selected' : ''}>${isId ? 'Mati (Makan Normal)' : 'Off (Normal Eating)'}</option>
+              <option value="if_16_8" ${p.fastingMode === 'if_16_8' ? 'selected' : ''}>Intermittent Fasting 16:8</option>
+              <option value="ramadan" ${p.fastingMode === 'ramadan' ? 'selected' : ''}>${isId ? 'Puasa Ramadan / Sunnah' : 'Fasting (Dawn to Dusk)'}</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="set-recovery">${isId ? 'Mode Pemulihan Fleksibel' : 'Flexible Recovery Mode'}</label>
+            <select id="set-recovery" class="select">
+              <option value="normal" ${(p.recoveryMode ?? 'normal') === 'normal' ? 'selected' : ''}>${isId ? 'Normal (Progres Penuh)' : 'Normal (Full Progression)'}</option>
+              <option value="deload" ${p.recoveryMode === 'deload' ? 'selected' : ''}>${isId ? 'Minggu Deload (-30% volume)' : 'Deload Week (-30% volume)'}</option>
+              <option value="low_impact_cycle" ${p.recoveryMode === 'low_impact_cycle' ? 'selected' : ''}>${isId ? 'Low-Impact / Ramah Siklus Haid' : 'Low-Impact / Menstrual-Friendly'}</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="set-couple-goal">${isId ? 'Target Latihan Mingguan Berdua' : 'Shared Weekly Couple Target'}</label>
+            <input id="set-couple-goal" class="input tabular" type="number" min="2" max="14" value="${p.coupleWeeklyGoal ?? 8}" />
+          </div>
+          <div class="field">
+            <label for="set-height">${isId ? 'Tinggi Badan (cm)' : 'Height (cm)'}</label>
+            <input id="set-height" class="input tabular" type="number" min="100" max="230" value="${p.heightCm}" />
+          </div>
+        </div>
+
+        <hr class="divider" />
+
         <h3>${isId ? 'Tes Dasar (Baseline)' : 'Baseline Test (sets Week 1 finisher to half of max)'}</h3>
         <div class="grid-2">
           <div class="field">
@@ -122,10 +180,6 @@ export function renderSettingsView(
           <div class="field">
             <label for="base-su">${isId ? 'Maksimal sit-up tanpa henti' : 'Max unbroken sit-ups'}</label>
             <input id="base-su" class="input tabular" type="number" min="1" max="150" value="${p.baseline?.maxSitups ?? 16}" />
-          </div>
-          <div class="field">
-            <label for="set-height">${isId ? 'Tinggi Badan (cm)' : 'Height (cm)'}</label>
-            <input id="set-height" class="input tabular" type="number" min="100" max="230" value="${p.heightCm}" />
           </div>
         </div>
 
@@ -215,6 +269,14 @@ export function renderSettingsView(
     ctx.voiceCoach.setLanguage(langSel);
     ctx.voiceCoach.setEnabled(true);
     ctx.voiceCoach.speakImmediate('Voice guide on.');
+  });
+
+  container.querySelector<HTMLSelectElement>('#set-theme')?.addEventListener('change', async (ev) => {
+    const theme = (ev.target as HTMLSelectElement).value as ThemePreference;
+    const nextProfile = { ...ctx.profile, theme };
+    applyTheme(theme);
+    await ctx.store.saveProfile(nextProfile);
+    await ctx.refreshState(true);
   });
 
   container.querySelector('#btn-open-auth-screen')?.addEventListener('click', () => {
@@ -339,8 +401,23 @@ export function renderSettingsView(
     }
 
     const langVal = (container.querySelector<HTMLSelectElement>('#set-lang')?.value ?? getLang()) as AppLanguage;
+    const sexVal = (container.querySelector<HTMLSelectElement>('#set-sex')?.value ?? 'male') as 'male' | 'female';
+    const ageVal = Math.max(15, Math.min(85, Math.round(Number(container.querySelector<HTMLInputElement>('#set-age')?.value ?? 25))));
+    const nutGoalVal = (container.querySelector<HTMLSelectElement>('#set-nut-goal')?.value ?? 'maintain') as 'cut' | 'maintain' | 'lean_bulk';
+    const activityVal = (container.querySelector<HTMLSelectElement>('#set-activity')?.value ?? 'moderate') as 'sedentary' | 'light' | 'moderate' | 'active';
+    const fastingVal = (container.querySelector<HTMLSelectElement>('#set-fasting')?.value ?? 'none') as 'none' | 'if_16_8' | 'ramadan';
+    const recoveryVal = (container.querySelector<HTMLSelectElement>('#set-recovery')?.value ?? 'normal') as 'normal' | 'deload' | 'low_impact_cycle';
+    const coupleGoalVal = Math.max(2, Math.min(14, Math.round(Number(container.querySelector<HTMLInputElement>('#set-couple-goal')?.value ?? 8))));
+
     const nextProfile = {
       ...p,
+      sex: sexVal,
+      ageYears: ageVal,
+      nutritionGoal: nutGoalVal,
+      activityLevel: activityVal,
+      fastingMode: fastingVal,
+      recoveryMode: recoveryVal,
+      coupleWeeklyGoal: coupleGoalVal,
       language: langVal,
       heightCm: Number(container.querySelector<HTMLInputElement>('#set-height')?.value ?? 165),
       dumbbellIncrementKg: Math.max(

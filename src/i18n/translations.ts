@@ -30,6 +30,7 @@ const UI_STRINGS: Record<string, { id: string; en: string }> = {
   // Navigation
   nav_training: { id: 'Latihan', en: 'Training' },
   nav_discover: { id: 'Jelajah', en: 'Discover' },
+  nav_nutrition: { id: 'Nutrisi', en: 'Nutrition' },
   nav_report: { id: 'Laporan', en: 'Report' },
   nav_settings: { id: 'Pengaturan', en: 'Settings' },
 

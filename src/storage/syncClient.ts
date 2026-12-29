@@ -1,6 +1,9 @@
 import { resolveAppBaseUrl } from '../utils/baseUrl';
 import type {
+  BodyMeasurementEntry,
+  DailyWellnessLog,
   DayLog,
+  PartnerNudge,
   RunLog,
   UserProfile,
   WeightEntry,
@@ -59,6 +62,7 @@ export interface LeaderboardResponse {
   todayISO: string;
   team: TeamProgressSummary;
   members: PartnerProgressSummary[];
+  nudges?: PartnerNudge[];
 }
 
 export interface SyncServerStatus {
@@ -77,6 +81,8 @@ export interface SyncedStatePayload {
   runs: RunLog[];
   weightLogs?: WeightEntry[];
   workoutHistory?: WorkoutHistoryEntry[];
+  wellnessLogs?: Record<string, DailyWellnessLog>;
+  measurements?: BodyMeasurementEntry[];
   updatedAtISO?: string;
 }
 
@@ -118,6 +124,23 @@ export function mergeClientState(
   for (const h of local.workoutHistory ?? []) historyMap.set(h.id, h);
   for (const h of remote.workoutHistory ?? []) historyMap.set(h.id, h);
 
+  const wellnessLogs: Record<string, DailyWellnessLog> = { ...(local.wellnessLogs ?? {}) };
+  for (const [dateISO, rW] of Object.entries(remote.wellnessLogs ?? {})) {
+    const lW = wellnessLogs[dateISO];
+    if (!lW || (rW.updatedAtISO || '') >= (lW.updatedAtISO || '')) {
+      wellnessLogs[dateISO] = rW;
+    }
+  }
+
+  const measMap = new Map<string, BodyMeasurementEntry>();
+  for (const m of local.measurements ?? []) measMap.set(m.dateISO, m);
+  for (const m of remote.measurements ?? []) {
+    const prev = measMap.get(m.dateISO);
+    if (!prev || (m.updatedAtISO || '') >= (prev.updatedAtISO || '')) {
+      measMap.set(m.dateISO, m);
+    }
+  }
+
   const localTs = local.profile?.updatedAtISO || '';
   const remoteTs = remote.profile?.updatedAtISO || '';
   const baseProfile =
@@ -156,6 +179,8 @@ export function mergeClientState(
     workoutHistory: Array.from(historyMap.values()).sort((a, b) =>
       b.createdAtISO.localeCompare(a.createdAtISO),
     ),
+    wellnessLogs,
+    measurements: Array.from(measMap.values()).sort((a, b) => b.dateISO.localeCompare(a.dateISO)),
     ...(remote.updatedAtISO ? { updatedAtISO: remote.updatedAtISO } : {}),
   };
 }
@@ -457,14 +482,23 @@ export class SyncClient {
       const data = (await res.json()) as { ok?: boolean; state?: SyncedStatePayload | null };
       if (!data.state) return true;
 
-      const [localProfile, localDayLogs, localRuns, localWeights, localHistory] =
-        await Promise.all([
-          store.getProfile(),
-          store.getAllDayLogs(),
-          store.getAllRuns(),
-          store.getAllWeights(),
-          store.getAllHistory(),
-        ]);
+      const [
+        localProfile,
+        localDayLogs,
+        localRuns,
+        localWeights,
+        localHistory,
+        localWellness,
+        localMeasurements,
+      ] = await Promise.all([
+        store.getProfile(),
+        store.getAllDayLogs(),
+        store.getAllRuns(),
+        store.getAllWeights(),
+        store.getAllHistory(),
+        store.getAllWellness(),
+        store.getAllMeasurements(),
+      ]);
       const merged = mergeClientState(
         {
           profile: localProfile,
@@ -472,6 +506,8 @@ export class SyncClient {
           runs: localRuns,
           weightLogs: localWeights,
           workoutHistory: localHistory,
+          wellnessLogs: localWellness,
+          measurements: localMeasurements,
         },
         data.state,
       );
@@ -490,13 +526,16 @@ export class SyncClient {
     const token = this.getToken();
     if (!this.status.available || !token) return false;
     try {
-      const [profile, dayLogs, runs, weightLogs, workoutHistory] = await Promise.all([
-        store.getProfile(),
-        store.getAllDayLogs(),
-        store.getAllRuns(),
-        store.getAllWeights(),
-        store.getAllHistory(),
-      ]);
+      const [profile, dayLogs, runs, weightLogs, workoutHistory, wellnessLogs, measurements] =
+        await Promise.all([
+          store.getProfile(),
+          store.getAllDayLogs(),
+          store.getAllRuns(),
+          store.getAllWeights(),
+          store.getAllHistory(),
+          store.getAllWellness(),
+          store.getAllMeasurements(),
+        ]);
       const res = await fetch(this.apiUrl('state'), {
         method: 'PUT',
         headers: {
@@ -509,6 +548,8 @@ export class SyncClient {
           runs,
           weightLogs,
           workoutHistory,
+          wellnessLogs,
+          measurements,
           deletedRunIds: this.deletedRunIds,
         }),
       });
@@ -542,6 +583,14 @@ export class SyncClient {
 
   async changePassword(oldPassword: string, newPassword: string): Promise<{ ok: boolean; error?: string }> {
     return this.postJson('auth/password', { oldPassword, newPassword });
+  }
+
+  async sendPartnerNudge(
+    toUserId: string,
+    message: string,
+    emoji = '💪',
+  ): Promise<{ ok: boolean; error?: string }> {
+    return this.postJson('nudge', { toUserId, message, emoji });
   }
 
   async adminListUsers(): Promise<AdminUserRow[] | null> {
@@ -600,6 +649,7 @@ export class SyncClient {
         todayISO: data.todayISO,
         team: data.team,
         members: data.members,
+        nudges: Array.isArray(data.nudges) ? data.nudges : [],
       };
     } catch {
       return null;

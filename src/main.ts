@@ -7,6 +7,8 @@ import {
   reconcileWeeksAndMisses,
 } from './domain/schedule';
 import type {
+  BodyMeasurementEntry,
+  DailyWellnessLog,
   DayLog,
   RunLog,
   ThemePreference,
@@ -27,27 +29,32 @@ type DiscoverCtrl = import('./ui/views/DiscoverView').DiscoverViewController;
 type ProgramCtrl = import('./ui/views/ProgramDetailView').ProgramDetailController;
 type SessionCtrl = import('./ui/views/SessionView').SessionViewController;
 
-// 4-tab Home Workout UI navigation: Training | Discover | Report | Settings
+// 5-tab Pro Navigation: Training | Discover | Nutrition | Report | Settings
 const NAV_ITEMS: ReadonlyArray<{ id: RouteId; labelKey: string; icon: string }> = [
   {
     id: 'today',
     labelKey: 'nav_training',
-    icon: '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 6.5v11M17.5 6.5v11M3 9v6M21 9v6M6.5 12h11"/></svg>',
+    icon: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 6.5v11M17.5 6.5v11M3 9v6M21 9v6M6.5 12h11"/></svg>',
   },
   {
     id: 'discover',
     labelKey: 'nav_discover',
-    icon: '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>',
+    icon: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>',
+  },
+  {
+    id: 'nutrition',
+    labelKey: 'nav_nutrition',
+    icon: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20c4.5 0 8-3.6 8-8 0-3.2-1.8-6.4-8-9-6.2 2.6-8 5.8-8 9 0 4.4 3.5 8 8 8z"/><path d="M12 20v-8"/></svg>',
   },
   {
     id: 'report',
     labelKey: 'nav_report',
-    icon: '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 20V10M12 20V4M6 20v-6"/></svg>',
+    icon: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 20V10M12 20V4M6 20v-6"/></svg>',
   },
   {
     id: 'settings',
     labelKey: 'nav_settings',
-    icon: '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+    icon: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
   },
 ];
 
@@ -62,7 +69,7 @@ function applyTheme(pref: ThemePreference): void {
     pref === 'dark' ||
     (pref === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
   const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-  if (meta) meta.content = isDark ? '#0e1117' : '#f4f6f9';
+  if (meta) meta.content = isDark ? '#0b0f17' : '#f4f6f9';
   const bridge = (
     window as unknown as { SaitamaAndroid?: { setStatusBarTheme?: (dark: boolean) => void } }
   ).SaitamaAndroid;
@@ -86,6 +93,7 @@ function parseHash(): { route: RouteId; programId: string | null } {
   }
   switch (raw) {
     case 'discover':
+    case 'nutrition':
     case 'session':
     case 'practice':
     case 'insights':
@@ -165,6 +173,8 @@ async function bootstrap(): Promise<void> {
   let runs: RunLog[] = await store.getAllRuns();
   let weightLogs: WeightEntry[] = await store.getAllWeights();
   let workoutHistory: WorkoutHistoryEntry[] = await store.getAllHistory();
+  let wellnessLogs: Record<string, DailyWellnessLog> = await store.getAllWellness();
+  let measurements: BodyMeasurementEntry[] = await store.getAllMeasurements();
   let activeMinimumMode = false;
 
   const parsedInit = parseHash();
@@ -192,6 +202,8 @@ async function bootstrap(): Promise<void> {
     runs,
     weightLogs,
     workoutHistory,
+    wellnessLogs,
+    measurements,
     weekStates: reconciled.weekStates,
     activeMinimumMode,
     activeProgramId,
@@ -223,12 +235,16 @@ async function bootstrap(): Promise<void> {
       runs = await store.getAllRuns();
       weightLogs = await store.getAllWeights();
       workoutHistory = await store.getAllHistory();
+      wellnessLogs = await store.getAllWellness();
+      measurements = await store.getAllMeasurements();
       reconciled = reconcileWeeksAndMisses(todayISO, dayLogs);
       ctx.profile = profile;
       ctx.dayLogs = dayLogs;
       ctx.runs = runs;
       ctx.weightLogs = weightLogs;
       ctx.workoutHistory = workoutHistory;
+      ctx.wellnessLogs = wellnessLogs;
+      ctx.measurements = measurements;
       ctx.weekStates = reconciled.weekStates;
       ctx.prescribedToday = getPrescribedDay(todayISO, profile, reconciled.weekStates);
       updateHeaderBadge();
@@ -273,7 +289,7 @@ async function bootstrap(): Promise<void> {
         </div>
       </header>
       <main id="main-outlet" class="main-content"></main>
-      <nav class="bottom-nav bottom-nav-4" aria-label="Primary navigation" id="bottom-nav"></nav>
+      <nav class="bottom-nav bottom-nav-5" aria-label="Primary navigation" id="bottom-nav"></nav>
     </div>
   `;
 
@@ -374,6 +390,13 @@ async function bootstrap(): Promise<void> {
         const { renderCustomBuilderView } = await import('./ui/views/CustomBuilderView');
         if (mySeq !== renderSeq) return;
         renderCustomBuilderView(outlet, ctx, activeProgramId);
+        break;
+      }
+      case 'nutrition': {
+        showLoadingPlaceholder();
+        const { renderNutritionView } = await import('./ui/views/NutritionView');
+        if (mySeq !== renderSeq) return;
+        renderNutritionView(outlet, ctx);
         break;
       }
       case 'discover':

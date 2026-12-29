@@ -1,5 +1,7 @@
 import type { VoiceCoach } from '../audio/voiceCoach';
 import type {
+  BodyMeasurementEntry,
+  DailyWellnessLog,
   DayLog,
   PrescribedDay,
   RunLog,
@@ -14,6 +16,7 @@ import type { SyncClient } from '../storage/syncClient';
 export type RouteId =
   | 'today'
   | 'discover'
+  | 'nutrition'
   | 'session'
   | 'practice'
   | 'insights'
@@ -35,6 +38,8 @@ export interface AppContext {
   runs: RunLog[];
   weightLogs: WeightEntry[];
   workoutHistory: WorkoutHistoryEntry[];
+  wellnessLogs: Record<string, DailyWellnessLog>;
+  measurements: BodyMeasurementEntry[];
   weekStates: Map<string, WeekReconcileState>;
   activeMinimumMode: boolean;
   activeProgramId: string | null;

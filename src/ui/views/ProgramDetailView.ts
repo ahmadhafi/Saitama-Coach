@@ -20,6 +20,8 @@ import {
   t,
   translateFocusArea,
 } from '../../i18n/translations';
+import { TempoMetronome } from '../../audio/tempoMetronome';
+import { getProgressiveOverloadAdvice } from '../../domain/gymScience';
 import { CameraCoachPanel } from '../components/CameraCoachPanel';
 import { renderMuscleAnatomySvg } from '../components/MuscleAnatomySvg';
 import type { AppContext } from '../context';
@@ -100,6 +102,8 @@ export class ProgramDetailController {
   private forceMode: 'auto' | 'reps' | 'time' = 'auto';
   private cleanupBack: (() => void) | null = null;
   private cleanupEsc: (() => void) | null = null;
+  private metronome = new TempoMetronome();
+  private selectedRpe = 8;
 
   isWorkoutActive(): boolean {
     return this.viewMode === 'playing' || this.viewMode === 'rest';
@@ -108,6 +112,7 @@ export class ProgramDetailController {
   dispose(): void {
     this.cameraPanel?.dispose();
     this.cameraPanel = null;
+    this.metronome.stop();
     if (this.modalRaf !== null) {
       cancelAnimationFrame(this.modalRaf);
       this.modalRaf = null;
@@ -845,6 +850,21 @@ export class ProgramDetailController {
   private renderRest(container: HTMLElement, program: WorkoutProgram, ctx: AppContext): void {
     const nextStep = this.steps[this.playIdx];
     const nextCamId = nextStep ? resolveCameraExerciseId(nextStep) : null;
+    const isId = getLang() === 'id';
+
+    if (nextStep) {
+      ctx.voiceCoach.announce(
+        {
+          key: `rest_next_${this.playIdx}`,
+          priority: 'setup',
+          text: isId
+            ? `Istirahat. Siapkan ${nextStep.name}.`
+            : `Rest. Next up: ${nextStep.name}.`,
+        },
+        Date.now(),
+      );
+    }
+
     container.innerHTML = `
       <div class="panel hw-rest-overlay">
         <div class="kicker">${t('rest_heading')}</div>
@@ -853,7 +873,7 @@ export class ProgramDetailController {
           nextStep && nextCamId
             ? `<div class="stack-sm" style="align-items:center">
                 ${renderExerciseThumbHtml(nextStep.name, nextCamId, 'width:128px;height:86px')}
-                <div class="small muted">${t('next_up')} <strong style="color:var(--ink)">${nextStep.name}</strong> (${formatStepTarget(nextStep, this.forceMode)})</div>
+                <div class="small muted">${t('next_up')} <strong style="color:var(--ink)">${escapeHtml(nextStep.name)}</strong> (${escapeHtml(formatStepTarget(nextStep, this.forceMode))})</div>
               </div>`
             : ''
         }
@@ -869,9 +889,17 @@ export class ProgramDetailController {
       this.restTimerLeft -= 1;
       const el = container.querySelector('#rest-countdown');
       if (el) el.textContent = formatDuration(Math.max(0, this.restTimerLeft));
+      if (this.restTimerLeft > 0 && this.restTimerLeft <= 3) {
+        this.metronome.playCountdownBeep(this.restTimerLeft);
+        ctx.voiceCoach.announce(
+          { key: `cd_${this.playIdx}_${this.restTimerLeft}`, priority: 'rep', text: String(this.restTimerLeft) },
+          Date.now(),
+        );
+      }
       if (this.restTimerLeft <= 0) {
         if (this.timerInterval !== null) window.clearInterval(this.timerInterval);
         this.timerInterval = null;
+        this.metronome.playCountdownBeep(0);
         ctx.voiceCoach.announce({ key: `go_${this.playIdx}`, priority: 'setup', text: 'Next exercise.' }, Date.now());
         this.viewMode = 'playing';
         this.render(container, program, ctx);
@@ -902,20 +930,52 @@ export class ProgramDetailController {
     }
 
     const lang = getLang();
+    const isId = lang === 'id';
     const mode = this.effectiveMode(step);
     const val = step.targetValue;
     const header = `
-      <div class="panel row-between">
-        <div>
-          <div class="kicker">${escapeHtml(program.title)} &nbsp;|&nbsp; ${this.playIdx + 1}/${this.steps.length}</div>
-          <h2 style="margin:0">${escapeHtml(step.name)}</h2>
+      <div class="panel stack-sm">
+        <div class="row-between">
+          <div>
+            <div class="kicker">${escapeHtml(program.title)} &nbsp;|&nbsp; ${this.playIdx + 1}/${this.steps.length}</div>
+            <h2 style="margin:0">${escapeHtml(step.name)}</h2>
+          </div>
+          <button id="btn-quit-player" class="btn btn-sm btn-pill">${t('exit')}</button>
         </div>
-        <button id="btn-quit-player" class="btn btn-sm btn-pill">${t('exit')}</button>
+        <div class="row-between">
+          <button id="btn-tempo-toggle" class="btn btn-sm btn-pill">🥁 Tempo 3-1-1: ${isId ? 'Mati' : 'Off'}</button>
+          <span id="tempo-phase-pill" class="small muted tabular">${isId ? 'Ritme kontrol otot' : 'Controlled tempo'}</span>
+        </div>
       </div>
     `;
 
     const camId = resolveCameraExerciseId(step);
     container.innerHTML = `<div class="stack">${header}<div id="player-cam-host"></div></div>`;
+
+    const tempoBtn = container.querySelector<HTMLButtonElement>('#btn-tempo-toggle');
+    const tempoPhaseEl = container.querySelector<HTMLElement>('#tempo-phase-pill');
+    tempoBtn?.addEventListener('click', () => {
+      if (this.metronome.isRunning()) {
+        this.metronome.stop();
+        tempoBtn.textContent = `🥁 Tempo 3-1-1: ${isId ? 'Mati' : 'Off'}`;
+        tempoBtn.classList.remove('btn-active');
+        if (tempoPhaseEl) tempoPhaseEl.textContent = isId ? 'Ritme kontrol otot' : 'Controlled tempo';
+      } else {
+        this.metronome.setPattern('3-1-1');
+        tempoBtn.textContent = `🥁 Tempo 3-1-1: ${isId ? 'Aktif' : 'On'}`;
+        tempoBtn.classList.add('btn-active');
+        this.metronome.start((phase) => {
+          if (!tempoPhaseEl) return;
+          tempoPhaseEl.textContent =
+            phase === 'lower'
+              ? isId ? '▼ TURUN PERLAHAN (3s)' : '▼ LOWER SLOWLY (3s)'
+              : phase === 'pause'
+                ? isId ? '⏸ TAHAN (1s)' : '⏸ PAUSE (1s)'
+                : isId ? '▲ ANGKAT / DORONG (1s)' : '▲ DRIVE UP (1s)';
+        });
+      }
+    });
+
     container.querySelector('#btn-quit-player')?.addEventListener('click', () => {
       const msg =
         lang === 'id'
@@ -938,6 +998,7 @@ export class ProgramDetailController {
       debugDefault: ctx.profile.debugOverlayDefault,
       guideDefault: ctx.profile.targetGuideDefault,
       onCompleteSet: (res) => {
+        this.metronome.stop();
         this.totalCameraValid += res.validReps;
         this.totalCameraRejected += res.rejectedReps;
         this.advanceOrRest(container, program, ctx);
@@ -1018,11 +1079,17 @@ export class ProgramDetailController {
     ctx: AppContext,
   ): void {
     const durationMin = Math.max(1, Math.round((Date.now() - this.startedAtMs) / 60000));
+    const kcal = Math.round(
+      this.steps.reduce((sum, ex) => sum + ex.kcalEstimate, 0) *
+        Math.max(0.3, this.completedCount / Math.max(1, this.steps.length)),
+    );
     const lang = getLang();
+    const isId = lang === 'id';
+    const advice = getProgressiveOverloadAdvice(this.selectedRpe, ctx.profile.dumbbellIncrementKg, lang);
     const challengeFooter = program.isChallenge
       ? dayNum >= program.daysTotal
-        ? `<p class="small muted">${lang === 'id' ? 'Luar biasa! Seluruh tantangan 28 hari telah tuntas.' : 'Awesome! Full 28-day challenge completed.'}</p>`
-        : `<p class="small muted">${lang === 'id' ? 'Berikutnya: Hari' : 'Next: Day'} ${dayNum}.</p>`
+        ? `<p class="small muted">${isId ? 'Luar biasa! Seluruh tantangan 28 hari telah tuntas.' : 'Awesome! Full 28-day challenge completed.'}</p>`
+        : `<p class="small muted">${isId ? 'Berikutnya: Hari' : 'Next: Day'} ${dayNum}.</p>`
       : '';
     container.innerHTML = `
       <div class="panel stack-sm">
@@ -1030,25 +1097,77 @@ export class ProgramDetailController {
         <h1>${escapeHtml(program.title)} — ${t('workout_complete')}</h1>
         <div class="home-metrics">
           <div class="metric-item">
-            <span class="metric-label">${lang === 'id' ? 'Selesai' : 'Completed'}</span>
+            <span class="metric-label">${isId ? 'Selesai' : 'Completed'}</span>
             <span class="metric-value tabular">${this.completedCount}/${this.steps.length}</span>
           </div>
           <div class="metric-item">
-            <span class="metric-label">${lang === 'id' ? 'Durasi' : 'Duration'}</span>
+            <span class="metric-label">${isId ? 'Durasi' : 'Duration'}</span>
             <span class="metric-value tabular">${durationMin} ${t('mins')}</span>
           </div>
           <div class="metric-item">
-            <span class="metric-label">${lang === 'id' ? 'AI Benar / Salah' : 'AI Clean / Faults'}</span>
+            <span class="metric-label">${isId ? 'AI Benar / Salah' : 'AI Clean / Faults'}</span>
             <span class="metric-value tabular">${this.totalCameraValid} / ${this.totalCameraRejected}</span>
           </div>
         </div>
+
+        <div class="panel-alt stack-sm">
+          <div class="row-between">
+            <strong class="small">${isId ? 'Seberapa berat sesi ini? (RPE 6–10)' : 'Session Effort Rating (RPE 6–10)'}</strong>
+            <span class="pro-badge-soft tabular">RPE ${this.selectedRpe}</span>
+          </div>
+          <div class="row">
+            ${[6, 7, 8, 9, 10]
+              .map(
+                (r) =>
+                  `<button class="pill-tab ${this.selectedRpe === r ? 'is-active' : ''}" data-rpe-pick="${r}">${r}</button>`,
+              )
+              .join('')}
+          </div>
+          <p id="rpe-advice-txt" class="small muted" style="margin:0">${escapeHtml(advice.message)}</p>
+        </div>
+
         ${challengeFooter}
+        <button id="btn-share-card" class="btn btn-full">📸 ${isId ? 'Buat & Bagikan Kartu Latihan (PNG)' : 'Create & Share Workout Card (PNG)'}</button>
+        <div id="share-card-status" class="small muted" style="text-align:center"></div>
         <div class="row">
           <button id="btn-sum-report" class="hw-pill-cta" style="flex:1;height:46px">${t('view_report')}</button>
           <button id="btn-sum-home" class="btn btn-pill">${t('done')}</button>
         </div>
       </div>
     `;
+
+    for (const btn of container.querySelectorAll<HTMLButtonElement>('[data-rpe-pick]')) {
+      btn.addEventListener('click', () => {
+        this.selectedRpe = Number(btn.dataset['rpePick']);
+        this.renderSummary(container, program, dayNum, ctx);
+      });
+    }
+
+    container.querySelector('#btn-share-card')?.addEventListener('click', async () => {
+      const statusEl = container.querySelector('#share-card-status');
+      if (statusEl) statusEl.textContent = isId ? 'Membuat kartu latihan...' : 'Generating share card...';
+      const { generateAndShareWorkoutCard } = await import('../components/ShareCardGenerator');
+      const user = ctx.syncClient.getStatus().user;
+      const mode = await generateAndShareWorkoutCard({
+        userName: user?.displayName ?? 'Saitama Athlete',
+        workoutTitle: program.title,
+        dateISO: ctx.todayISO,
+        durationMin,
+        kcal,
+        completedExercises: this.completedCount,
+        totalExercises: this.steps.length,
+        aiCleanReps: this.totalCameraValid,
+        aiFaultReps: this.totalCameraRejected,
+        rpe: this.selectedRpe,
+      });
+      if (statusEl) {
+        statusEl.textContent =
+          mode === 'shared'
+            ? isId ? 'Kartu latihan berhasil dibagikan!' : 'Workout card shared!'
+            : isId ? 'Kartu latihan PNG berhasil diunduh!' : 'Workout card PNG downloaded!';
+      }
+    });
+
     container.querySelector('#btn-sum-report')?.addEventListener('click', () => ctx.navigate('report'));
     container.querySelector('#btn-sum-home')?.addEventListener('click', () => ctx.navigate('today'));
   }

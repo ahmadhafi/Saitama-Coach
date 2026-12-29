@@ -356,12 +356,37 @@ function mergeStates(?array $existing, array $incoming): array {
         $mergedProf['customPrograms'] = array_values($cpMap);
     }
 
+    $wellnessLogs = is_array($base['wellnessLogs'] ?? null) ? $base['wellnessLogs'] : [];
+    foreach (($incoming['wellnessLogs'] ?? []) as $dateISO => $inW) {
+        if (!is_array($inW)) continue;
+        $prev = $wellnessLogs[$dateISO] ?? null;
+        if (!$prev || (($inW['updatedAtISO'] ?? '') >= ($prev['updatedAtISO'] ?? ''))) {
+            $wellnessLogs[$dateISO] = $inW;
+        }
+    }
+
+    $measMap = [];
+    foreach (($base['measurements'] ?? []) as $m) {
+        if (is_array($m) && isset($m['dateISO'])) $measMap[$m['dateISO']] = $m;
+    }
+    foreach (($incoming['measurements'] ?? []) as $m) {
+        if (!is_array($m) || !isset($m['dateISO'])) continue;
+        $prev = $measMap[$m['dateISO']] ?? null;
+        if (!$prev || (($m['updatedAtISO'] ?? '') >= ($prev['updatedAtISO'] ?? ''))) {
+            $measMap[$m['dateISO']] = $m;
+        }
+    }
+    $measurements = array_values($measMap);
+    usort($measurements, fn($a, $b) => strcmp((string)($b['dateISO'] ?? ''), (string)($a['dateISO'] ?? '')));
+
     return [
         'profile' => $mergedProf,
         'dayLogs' => (object)$dayLogs,
         'runs' => $runs,
         'weightLogs' => $weights,
         'workoutHistory' => $history,
+        'wellnessLogs' => (object)$wellnessLogs,
+        'measurements' => $measurements,
         'updatedAtISO' => gmdate('Y-m-d\TH:i:s.000\Z'),
     ];
 }
@@ -724,6 +749,41 @@ if ($route === 'state') {
     }
 }
 
+if ($method === 'POST' && $route === 'nudge') {
+    $user = authenticateRequest($usersDb);
+    if (!$user) sendJson(401, ['error' => 'Please sign in.']);
+    checkAuthRateLimit('nudge_' . (string)$user['id'], 30, 900);
+    $body = readBodyJson();
+    $toUserId = trim((string)($body['toUserId'] ?? ''));
+    $msg = trim((string)($body['message'] ?? ''));
+    $emoji = trim((string)($body['emoji'] ?? '💪'));
+    if ($toUserId === '' || $msg === '') {
+        sendJson(400, ['error' => 'Recipient and message required.']);
+    }
+    if (strlen($msg) > 120) $msg = substr($msg, 0, 120);
+    if (strlen($emoji) > 16) $emoji = '💪';
+
+    $nudgesFile = $DATA_DIR . '/nudges.json';
+    $entry = withFileLock('nudges', function () use ($nudgesFile, $user, $toUserId, $msg, $emoji): array {
+        $list = readJsonFile($nudgesFile);
+        if (!is_array($list)) $list = [];
+        $item = [
+            'id' => 'ndg_' . bin2hex(random_bytes(6)),
+            'fromUserId' => (string)$user['id'],
+            'fromDisplayName' => (string)$user['displayName'],
+            'toUserId' => $toUserId,
+            'message' => $msg,
+            'emoji' => $emoji,
+            'createdAtISO' => gmdate('Y-m-d\TH:i:s.000\Z'),
+        ];
+        array_unshift($list, $item);
+        if (count($list) > 40) $list = array_slice($list, 0, 40);
+        writeJsonAtomic($nudgesFile, $list);
+        return $item;
+    });
+    sendJson(200, ['ok' => true, 'nudge' => $entry]);
+}
+
 if ($method === 'GET' && $route === 'leaderboard') {
     $user = authenticateRequest($usersDb);
     if (!$user) sendJson(401, ['error' => 'Please sign in.']);
@@ -751,7 +811,10 @@ if ($method === 'GET' && $route === 'leaderboard') {
         'combinedMinutes' => array_sum(array_column($members, 'totalMinutes')),
     ];
 
-    sendJson(200, ['ok' => true, 'todayISO' => $todayISO, 'team' => $team, 'members' => $members]);
+    $allNudges = readJsonFile($DATA_DIR . '/nudges.json');
+    $recentNudges = is_array($allNudges) ? array_slice($allNudges, 0, 8) : [];
+
+    sendJson(200, ['ok' => true, 'todayISO' => $todayISO, 'team' => $team, 'members' => $members, 'nudges' => $recentNudges]);
 }
 
 sendJson(404, ['error' => 'API route not found.']);

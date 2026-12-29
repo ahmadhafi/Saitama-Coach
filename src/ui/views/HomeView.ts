@@ -1,3 +1,5 @@
+import { computeDailyReadiness, shouldRecommendDeload } from '../../domain/gymScience';
+import { computeNutritionTargets, summarizeDailyIntake } from '../../domain/nutrition';
 import { buildStructuredProgramSteps, estimateProgramMins } from '../../domain/programStructure';
 import { addDaysISO, getMondayOfWeekISO } from '../../domain/schedule';
 import {
@@ -63,6 +65,29 @@ export function renderHomeView(container: HTMLElement, ctx: AppContext): void {
     `;
   }).join('');
 
+  const todayWellness = ctx.wellnessLogs[todayISO] ?? null;
+  const latestWeight =
+    ctx.weightLogs.length > 0
+      ? ctx.weightLogs[ctx.weightLogs.length - 1]!.weightKg
+      : profile.weightKg ?? 65;
+  const workedOutToday =
+    dayLogs[todayISO]?.status === 'completed' ||
+    dayLogs[todayISO]?.status === 'completed_minimum' ||
+    ctx.workoutHistory.some((h) => h.dateISO === todayISO);
+  const nutTargets = computeNutritionTargets(profile, latestWeight, workedOutToday);
+  const intake = summarizeDailyIntake(todayWellness);
+  const readiness = computeDailyReadiness(todayWellness, profile);
+  const deloadDue = shouldRecommendDeload(dayLogs, profile);
+
+  let coachBannerHtml = '';
+  if (profile.recoveryMode === 'low_impact_cycle') {
+    coachBannerHtml = `<div class="pro-advisory-banner is-soft"><strong>🌸 ${isId ? 'Mode Pemulihan Ramah Siklus Aktif' : 'Low-Impact Recovery Mode Active'}</strong> — ${isId ? 'Prioritaskan Aerobik ringan, Peregangan, atau Core lembut hari ini.' : 'Prioritize gentle Aerobic, Mobility, or light Core today.'}</div>`;
+  } else if (deloadDue) {
+    coachBannerHtml = `<div class="pro-advisory-banner is-warn"><strong>🛡️ ${isId ? 'Saran Konsultan Gym: Minggu Deload' : 'Gym Coach Tip: Deload Week'}</strong> — ${isId ? 'Kamu sudah sangat konsisten! Pertimbangkan turun beban 25% minggu ini agar otot pulih & makin kuat.' : 'Great consistency! Consider dropping load 25% this week for full supercompensation.'}</div>`;
+  } else if ((profile.fastingMode ?? 'none') !== 'none') {
+    coachBannerHtml = `<div class="pro-advisory-banner is-soft"><strong>🌙 ${isId ? 'Mode Puasa Aktif' : 'Fasting Mode Active'}</strong> — ${isId ? 'Jaga hidrasi saat berbuka & latih teknik terkontrol.' : 'Stay hydrated at meal window & train with controlled tempo.'}</div>`;
+  }
+
   const customList = (profile.customPrograms ?? []).map(customProgramToWorkoutProgram);
   const customCardsHtml = customList
     .map(
@@ -86,8 +111,6 @@ export function renderHomeView(container: HTMLElement, ctx: AppContext): void {
     )
     .join('');
 
-  // Render static shell ONCE so typing in search or tapping Body Focus pills NEVER destroys
-  // the input (no Gboard flicker) and NEVER resets horizontal scroll position of pill strips!
   container.innerHTML = `
     <div class="stack">
       <div class="hw-search-bar">
@@ -95,6 +118,38 @@ export function renderHomeView(container: HTMLElement, ctx: AppContext): void {
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
         </span>
         <input id="hw-search-input" class="hw-search-input" type="search" placeholder="${escapeHtml(t('search_placeholder'))}" value="" />
+      </div>
+
+      ${coachBannerHtml}
+
+      <!-- Pro Daily Wellness & Readiness Quick-Glance Strip -->
+      <div class="pro-glance-grid">
+        <button id="glance-readiness" class="pro-glance-card">
+          <div class="pro-glance-top">
+            <span class="pro-glance-kicker">${isId ? 'KESIAPAN' : 'READINESS'}</span>
+            <span class="readiness-dot is-${readiness.level}"></span>
+          </div>
+          <div class="pro-glance-val tabular">${readiness.score}<span class="pro-glance-unit">/100</span></div>
+          <div class="pro-glance-sub">${escapeHtml(isId ? readiness.labelId.split(' ')[0] : readiness.labelEn.split(' ')[0])}</div>
+        </button>
+
+        <div class="pro-glance-card">
+          <div class="pro-glance-top">
+            <span class="pro-glance-kicker">${isId ? 'AIR MINUM' : 'WATER'}</span>
+            <button id="home-quick-water" class="pro-mini-add" type="button" aria-label="Add 250ml water">+250</button>
+          </div>
+          <div id="home-water-val" class="pro-glance-val tabular">${(intake.waterMl / 1000).toFixed(2)}<span class="pro-glance-unit">L</span></div>
+          <div class="pro-glance-sub tabular">${isId ? 'Target' : 'Goal'} ${(nutTargets.waterMl / 1000).toFixed(1)}L</div>
+        </div>
+
+        <button id="glance-protein" class="pro-glance-card">
+          <div class="pro-glance-top">
+            <span class="pro-glance-kicker">PROTEIN</span>
+            <span class="pro-glance-arrow">›</span>
+          </div>
+          <div class="pro-glance-val tabular">${intake.proteinG}<span class="pro-glance-unit">g</span></div>
+          <div class="pro-glance-sub tabular">/ ${nutTargets.proteinG}g ${isId ? 'hari ini' : 'today'}</div>
+        </button>
       </div>
 
       <div class="panel stack-sm">
@@ -269,6 +324,23 @@ export function renderHomeView(container: HTMLElement, ctx: AppContext): void {
       btn.classList.toggle('is-active', active);
     }
   };
+
+  // Glance bar quick actions
+  container.querySelector('#glance-readiness')?.addEventListener('click', () => ctx.navigate('nutrition'));
+  container.querySelector('#glance-protein')?.addEventListener('click', () => ctx.navigate('nutrition'));
+  container.querySelector('#home-quick-water')?.addEventListener('click', async () => {
+    const cur = ctx.wellnessLogs[todayISO] ?? {
+      dateISO: todayISO,
+      waterMl: 0,
+      meals: [],
+      updatedAtISO: new Date().toISOString(),
+    };
+    const nextWater = Math.min(8000, (cur.waterMl ?? 0) + 250);
+    await ctx.store.saveWellness({ ...cur, waterMl: nextWater, updatedAtISO: new Date().toISOString() });
+    await ctx.refreshState(true);
+    const valEl = container.querySelector('#home-water-val');
+    if (valEl) valEl.innerHTML = `${(nextWater / 1000).toFixed(2)}<span class="pro-glance-unit">L</span>`;
+  });
 
   bindProgramLinks(container);
   for (const btn of container.querySelectorAll<HTMLButtonElement>('[data-edit-custom]')) {

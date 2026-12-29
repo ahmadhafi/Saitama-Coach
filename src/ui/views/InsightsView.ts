@@ -1,10 +1,17 @@
 import { computeProgressInsights, type WeeklyBarPoint } from '../../domain/analytics';
+import { computeAchievementBadges } from '../../domain/gymScience';
+import { computeNutritionTargets, summarizeDailyIntake } from '../../domain/nutrition';
 import { generateSundayReport } from '../../domain/report';
 import { addDaysISO, getMondayOfWeekISO } from '../../domain/schedule';
 import type { WeightEntry } from '../../domain/types';
 import { calculateBmi } from '../../domain/workouts';
 import { getLang } from '../../i18n/translations';
 import type { LeaderboardResponse } from '../../storage/syncClient';
+import {
+  mountSpinlockCalculator,
+  renderPrAnd1RmHtml,
+  renderRecoveryHeatmapHtml,
+} from '../components/GymToolsPanel';
 import type { AppContext } from '../context';
 import { escapeHtml } from '../utils/html';
 
@@ -123,6 +130,8 @@ function renderTogetherSection(
   available: boolean,
   loading: boolean,
   isId: boolean,
+  coupleGoal: number,
+  nudgeFeedback: string,
 ): string {
   if (!available) return '';
   if (!signedIn) {
@@ -152,6 +161,10 @@ function renderTogetherSection(
     `;
   }
   if (!board) return '';
+
+  const couplePct = Math.min(100, Math.round((board.team.combinedWorkoutsThisWeek / Math.max(2, coupleGoal)) * 100));
+  const partner = board.members.find((m) => !m.isCurrentUser) ?? null;
+  const recentNudges = (board.nudges ?? []).slice(0, 3);
 
   const membersHtml = board.members
     .map((m, idx) => {
@@ -199,10 +212,19 @@ function renderTogetherSection(
     <div class="panel stack-sm">
       <div class="row-between">
         <div>
-          <div class="kicker">${isId ? 'Latihan Bersama — Dashboard Tim' : 'Together — Overall Dashboard'}</div>
+          <div class="kicker">${isId ? 'Latihan Bersama — Tantangan Pasangan' : 'Together — Couple Challenge'}</div>
           <h2 style="margin:0">${isId ? 'Progres Tim' : 'Team Progress'} (${board.team.memberCount} ${isId ? 'Anggota' : (board.team.memberCount === 1 ? 'Member' : 'Members')})</h2>
         </div>
         <button id="btn-refresh-together" class="btn btn-sm btn-pill">${isId ? 'Muat Ulang' : 'Refresh'}</button>
+      </div>
+
+      <!-- Shared Weekly Couple Challenge Bar -->
+      <div class="panel-alt stack-sm">
+        <div class="row-between small">
+          <strong>🤝 ${isId ? 'Target Mingguan Berdua' : 'Shared Weekly Goal'}</strong>
+          <span class="tabular"><strong>${board.team.combinedWorkoutsThisWeek} / ${coupleGoal}</strong> ${isId ? 'sesi' : 'sessions'} (${couplePct}%)</span>
+        </div>
+        <div class="progress-track"><div class="progress-fill" style="width:${couplePct}%;background:linear-gradient(90deg,#1d63ff,#10b981)"></div></div>
       </div>
 
       <div class="report-top-3 panel-alt" style="padding:10px 8px">
@@ -225,12 +247,33 @@ function renderTogetherSection(
       </div>
 
       ${
-        board.members.length === 1
-          ? `<p class="small muted" style="margin:2px 0 0">${
+        partner
+          ? `<div class="panel-alt stack-sm">
+              <div class="small" style="font-weight:700">💬 ${isId ? `Kirim Semangat ke ${escapeHtml(partner.displayName)}` : `Send Nudge to ${escapeHtml(partner.displayName)}`}</div>
+              <div class="row">
+                <button class="btn btn-sm btn-pill" data-nudge-to="${escapeHtml(partner.id)}" data-nudge-emoji="🔥" data-nudge-msg="${isId ? 'Ayo latihan hari ini, semangat!' : "Let's crush today's workout!"}">🔥 ${isId ? 'Ayo Latihan!' : "Let's Go!"}</button>
+                <button class="btn btn-sm btn-pill" data-nudge-to="${escapeHtml(partner.id)}" data-nudge-emoji="👏" data-nudge-msg="${isId ? 'Keren banget progresmu minggu ini!' : 'Proud of your progress this week!'}">👏 ${isId ? 'Keren Banget!' : 'High Five!'}</button>
+                <button class="btn btn-sm btn-pill" data-nudge-to="${escapeHtml(partner.id)}" data-nudge-emoji="💧" data-nudge-msg="${isId ? 'Jangan lupa minum air & cukup protein ya!' : 'Remember hydration & protein today!'}">💧 ${isId ? 'Ingat Minum & Protein' : 'Hydrate!'}</button>
+              </div>
+              ${nudgeFeedback ? `<div class="small accent-text">${escapeHtml(nudgeFeedback)}</div>` : ''}
+            </div>`
+          : `<p class="small muted" style="margin:2px 0 0">${
               isId
-                ? 'Ajak pasanganmu buka aplikasi dan pilih <strong>Buat Akun</strong> — progresnya akan tampil otomatis di sini.'
-                : 'Invite your partner to open the app on their phone and tap <strong>Create Account</strong> — their progress will appear right here automatically.'
+                ? 'Ajak pasanganmu buka aplikasi dan pilih <strong>Buat Akun</strong> — progresnya & fitur kirim semangat akan tampil otomatis di sini.'
+                : 'Invite your partner to open the app and tap <strong>Create Account</strong> — shared progress & nudges will appear here automatically.'
             }</p>`
+      }
+
+      ${
+        recentNudges.length > 0
+          ? `<div class="stack-sm">
+              ${recentNudges
+                .map(
+                  (n) =>
+                    `<div class="nudge-pill small"><span>${escapeHtml(n.emoji)} <strong>${escapeHtml(n.fromDisplayName)}:</strong> ${escapeHtml(n.message)}</span></div>`,
+                )
+                .join('')}
+            </div>`
           : ''
       }
     </div>
@@ -248,6 +291,7 @@ export function renderInsightsView(
   let showAllHistory = false;
   let leaderboard: LeaderboardResponse | null = null;
   let loadingBoard = false;
+  let nudgeFeedback = '';
 
   const loadLeaderboard = async () => {
     const st = ctx.syncClient.getStatus();
@@ -298,6 +342,7 @@ export function renderInsightsView(
 
     // 7-day history strip (aligned with HomeView localized day letters)
     const mondayISO = getMondayOfWeekISO(ctx.todayISO);
+    const freezeUsedThisWeek = ctx.profile.streakFreezesUsedWeekISO === mondayISO;
     const dayLabels = isId ? ['S', 'S', 'R', 'K', 'J', 'S', 'M'] : ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
     const historyStrip = Array.from({ length: 7 }, (_, i) => {
       const iso = addDaysISO(mondayISO, i);
@@ -315,6 +360,24 @@ export function renderInsightsView(
         </div>
       `;
     }).join('');
+
+    const todayWellness = ctx.wellnessLogs[ctx.todayISO] ?? null;
+    const nutTargets = computeNutritionTargets(ctx.profile, latestWeight, totalWorkouts > 0);
+    const intake = summarizeDailyIntake(todayWellness);
+    const totalCameraValidReps = ctx.workoutHistory.reduce((s, h) => s + h.cameraValidReps, 0);
+    const coupleGoal = ctx.profile.coupleWeeklyGoal ?? 8;
+    const badges = computeAchievementBadges({
+      totalWorkouts,
+      streakDays: ins.currentStreakDays,
+      totalCameraValidReps,
+      formAccuracyPct: ins.formAccuracyPct,
+      customCount: (ctx.profile.customPrograms ?? []).length,
+      waterHitToday: intake.waterMl >= nutTargets.waterMl,
+      proteinHitToday: intake.proteinG >= nutTargets.proteinG,
+      coupleCombinedWeek: leaderboard?.team.combinedWorkoutsThisWeek ?? 0,
+      coupleGoal,
+    });
+    const unlockedCount = badges.filter((b) => b.unlocked).length;
 
     const headerHtml = `
       <div class="panel stack-sm">
@@ -401,7 +464,7 @@ export function renderInsightsView(
       <div class="stack">
         ${headerHtml}
 
-        ${renderTogetherSection(leaderboard, sync.signedIn, sync.available, loadingBoard, isId)}
+        ${renderTogetherSection(leaderboard, sync.signedIn, sync.available, loadingBoard, isId, coupleGoal, nudgeFeedback)}
 
         <div class="panel report-top-3">
           <div class="report-top-cell">
@@ -420,8 +483,13 @@ export function renderInsightsView(
 
         <div class="panel stack-sm">
           <div class="row-between">
-            <h2 style="margin:0">${isId ? 'Riwayat' : 'History'}</h2>
-            <button id="btn-toggle-history" class="btn btn-sm">${showAllHistory ? (isId ? 'Sembunyikan' : 'Hide records') : (isId ? 'Semua catatan' : 'All records')}</button>
+            <h2 style="margin:0">${isId ? 'Riwayat & Streak' : 'History & Streak'}</h2>
+            <div class="row">
+              <button id="btn-streak-freeze" class="btn btn-sm btn-pill" ${freezeUsedThisWeek ? 'disabled' : ''}>
+                ❄️ ${freezeUsedThisWeek ? (isId ? 'Freeze Terpakai' : 'Freeze Used') : (isId ? 'Streak Freeze (1×/mg)' : 'Streak Freeze')}
+              </button>
+              <button id="btn-toggle-history" class="btn btn-sm">${showAllHistory ? (isId ? 'Tutup' : 'Hide') : (isId ? 'Semua' : 'All')}</button>
+            </div>
           </div>
           <div class="goal-strip">${historyStrip}</div>
           <div class="row-between small" style="padding-top:8px;border-top:1px solid var(--border)">
@@ -450,6 +518,36 @@ export function renderInsightsView(
               : ''
           }
         </div>
+
+        <!-- 48-72h Muscle Recovery Heatmap -->
+        ${renderRecoveryHeatmapHtml(ctx)}
+
+        <!-- Achievement Badges -->
+        <div class="panel stack-sm">
+          <div class="row-between">
+            <div>
+              <div class="kicker">${isId ? 'Lencana Pencapaian Sehat' : 'Healthy Achievement Badges'}</div>
+              <h2 style="margin:0">${unlockedCount}/${badges.length} ${isId ? 'Terbuka' : 'Unlocked'}</h2>
+            </div>
+          </div>
+          <div class="badge-grid">
+            ${badges
+              .map(
+                (b) => `
+                  <div class="badge-tile ${b.unlocked ? 'is-unlocked' : 'is-locked'}">
+                    <div class="badge-icon">${b.icon}</div>
+                    <div class="badge-title">${escapeHtml(isId ? b.titleId : b.titleEn)}</div>
+                    <div class="badge-desc">${escapeHtml(isId ? b.descId : b.descEn)}</div>
+                  </div>
+                `,
+              )
+              .join('')}
+          </div>
+        </div>
+
+        <!-- Personal Records & Est 1RM + Spinlock Plate Calculator -->
+        ${renderPrAnd1RmHtml(ctx)}
+        <div id="spinlock-calc-host"></div>
 
         <div class="panel stack-sm">
           <div class="row-between">
@@ -581,7 +679,47 @@ export function renderInsightsView(
       </div>
     `;
 
+    const calcHost = container.querySelector<HTMLElement>('#spinlock-calc-host');
+    if (calcHost) {
+      mountSpinlockCalculator(calcHost, ctx.profile.workingWeightsKg.floor_press || 10);
+    }
+
     bindCommon();
+
+    for (const btn of container.querySelectorAll<HTMLButtonElement>('[data-nudge-to]')) {
+      btn.addEventListener('click', async () => {
+        const to = btn.dataset['nudgeTo'] ?? '';
+        const msg = btn.dataset['nudgeMsg'] ?? '';
+        const emoji = btn.dataset['nudgeEmoji'] ?? '💪';
+        if (!to || !msg) return;
+        const r = await ctx.syncClient.sendPartnerNudge(to, msg, emoji);
+        nudgeFeedback = r.ok
+          ? isId ? 'Semangat terkirim ke pasangan!' : 'Nudge sent to partner!'
+          : r.error ?? (isId ? 'Gagal mengirim.' : 'Failed to send.');
+        await loadLeaderboard();
+        paint();
+      });
+    }
+
+    container.querySelector('#btn-streak-freeze')?.addEventListener('click', async () => {
+      if (freezeUsedThisWeek) return;
+      const nextProfile = { ...ctx.profile, streakFreezesUsedWeekISO: mondayISO };
+      await ctx.store.saveProfile(nextProfile);
+      await ctx.store.saveDayLog({
+        dateISO: ctx.todayISO,
+        planWeek: ctx.prescribedToday.planWeek,
+        dayType: ctx.prescribedToday.dayType,
+        status: 'completed_minimum',
+        reducedModeUsed: true,
+        minimumModeUsed: true,
+        setLogs: ctx.dayLogs[ctx.todayISO]?.setLogs ?? [],
+        progressionMessages: [],
+        notes: 'Streak Freeze (Recovery Day)',
+        updatedAtISO: new Date().toISOString(),
+      });
+      await ctx.refreshState(true);
+      paint();
+    });
 
     container.querySelector('#btn-toggle-history')?.addEventListener('click', () => {
       showAllHistory = !showAllHistory;

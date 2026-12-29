@@ -55,11 +55,25 @@ export interface CustomProgramData {
   updatedAtISO?: string;
 }
 
+export type BiologicalSex = 'male' | 'female';
+export type NutritionGoal = 'cut' | 'maintain' | 'lean_bulk';
+export type ActivityLevel = 'sedentary' | 'light' | 'moderate' | 'active';
+export type FastingMode = 'none' | 'if_16_8' | 'ramadan';
+export type RecoveryMode = 'normal' | 'deload' | 'low_impact_cycle';
+
 export interface UserProfile {
   id: 'default';
   heightCm: number;
   weightKg?: number;
+  sex?: BiologicalSex;
+  ageYears?: number;
+  nutritionGoal?: NutritionGoal;
+  activityLevel?: ActivityLevel;
+  fastingMode?: FastingMode;
+  recoveryMode?: RecoveryMode;
   weeklyGoalDays?: number;
+  coupleWeeklyGoal?: number;
+  streakFreezesUsedWeekISO?: string;
   challengeProgress?: Record<string, number>;
   customPrograms?: CustomProgramData[];
   language?: 'id' | 'en';
@@ -78,6 +92,51 @@ export interface UserProfile {
   baseline: BaselineTest | null;
   workingWeightsKg: Record<StrengthExerciseId, number>;
   updatedAtISO?: string;
+}
+
+export interface MealLogEntry {
+  id: string;
+  name: string;
+  kcal: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+  loggedAtISO: string;
+}
+
+export interface DailyWellnessLog {
+  dateISO: string;
+  waterMl: number;
+  sleepHours?: number;
+  sleepQuality?: 1 | 2 | 3 | 4 | 5;
+  soreness?: 1 | 2 | 3 | 4 | 5; // 1 = fresh, 5 = very sore
+  mood?: 1 | 2 | 3 | 4 | 5;
+  jointPainAreas?: Array<'knee' | 'shoulder' | 'lower_back' | 'wrist'>;
+  meals: MealLogEntry[];
+  fastingStartISO?: string;
+  updatedAtISO: string;
+}
+
+export interface BodyMeasurementEntry {
+  dateISO: string;
+  waistCm: number;
+  neckCm: number;
+  hipCm?: number;
+  armCm?: number;
+  chestCm?: number;
+  bodyFatPct?: number;
+  leanMassKg?: number;
+  updatedAtISO: string;
+}
+
+export interface PartnerNudge {
+  id: string;
+  fromUserId: string;
+  fromDisplayName: string;
+  toUserId: string;
+  message: string;
+  emoji: string;
+  createdAtISO: string;
 }
 
 export interface ExerciseCatalogItem {
