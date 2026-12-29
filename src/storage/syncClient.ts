@@ -19,6 +19,7 @@ export interface AuthUser {
   id: string;
   username: string;
   displayName: string;
+  email?: string;
   isAdmin?: boolean;
 }
 
@@ -375,6 +376,7 @@ export class SyncClient {
   async register(
     username: string,
     displayName: string,
+    email: string,
     password: string,
     store: CoachStore,
   ): Promise<{ ok: boolean; error?: string; pending?: boolean }> {
@@ -382,7 +384,7 @@ export class SyncClient {
       const res = await fetch(this.apiUrl('auth/register'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, displayName, password }),
+        body: JSON.stringify({ username, displayName, email, password }),
       });
       const data = (await res.json()) as {
         ok?: boolean;
@@ -408,6 +410,64 @@ export class SyncClient {
       await this.pullAndMerge(store);
       await this.pushNow(store);
       return { ok: true };
+    } catch {
+      return { ok: false, error: 'Server unreachable.' };
+    }
+  }
+
+  async updateEmail(email: string): Promise<{ ok: boolean; error?: string }> {
+    const token = this.getToken();
+    if (!token) return { ok: false, error: 'Not signed in.' };
+    try {
+      const res = await fetch(this.apiUrl('auth/email'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ email }),
+      });
+      const data = (await res.json()) as { ok?: boolean; user?: AuthUser; error?: string };
+      if (!res.ok || !data.user) {
+        return { ok: false, error: data.error ?? 'Failed to save email.' };
+      }
+      this.setSession(token, data.user);
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Server unreachable.' };
+    }
+  }
+
+  async requestPasswordReset(identifier: string): Promise<{ ok: boolean; message?: string; error?: string }> {
+    try {
+      const res = await fetch(this.apiUrl('auth/forgot-password'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier }),
+      });
+      const data = (await res.json()) as { ok?: boolean; message?: string; error?: string };
+      if (!res.ok) {
+        return { ok: false, error: data.error ?? 'Failed to send recovery code.' };
+      }
+      return { ok: true, ...(data.message ? { message: data.message } : {}) };
+    } catch {
+      return { ok: false, error: 'Server unreachable.' };
+    }
+  }
+
+  async confirmPasswordReset(
+    identifier: string,
+    code: string,
+    newPassword: string,
+  ): Promise<{ ok: boolean; message?: string; error?: string }> {
+    try {
+      const res = await fetch(this.apiUrl('auth/reset-password'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier, code, newPassword }),
+      });
+      const data = (await res.json()) as { ok?: boolean; message?: string; error?: string };
+      if (!res.ok) {
+        return { ok: false, error: data.error ?? 'Invalid code or expired.' };
+      }
+      return { ok: true, ...(data.message ? { message: data.message } : {}) };
     } catch {
       return { ok: false, error: 'Server unreachable.' };
     }

@@ -1,4 +1,4 @@
-import{B as e,C as t,L as i,n,r,y as a,z as o}from"./index-BRhR8Iy2.js";import{renderPlanView as s}from"./PlanView-oMZL8KRQ.js";import{n as c,r as l,t as u}from"./CameraCoachPanel-ngmzMtHi.js";import{renderRunsView as d}from"./RunsView-B7RQGVNQ.js";var f=class{panel=null;selectedId=`jumping_jacks`;render(e,t){this.dispose();let n=i()===`id`,r=c.map(e=>l(e));e.innerHTML=`
+import{B as e,C as t,L as i,n,r,y as a,z as o}from"./index-DKXy4HbZ.js";import{renderPlanView as s}from"./PlanView-BG2TCsVR.js";import{n as c,r as l,t as u}from"./CameraCoachPanel-a_vxHSm5.js";import{renderRunsView as d}from"./RunsView-BhkTSCZN.js";var f=class{panel=null;selectedId=`jumping_jacks`;render(e,t){this.dispose();let n=i()===`id`,r=c.map(e=>l(e));e.innerHTML=`
       <div class="stack">
         <div class="panel stack-sm">
           <div class="kicker">${n?`Pelatih Kamera AI (${r.length} Gerakan)`:`AI Camera Form Coach (${r.length} Movements)`}</div>

@@ -291,6 +291,25 @@ export function renderSettingsView(
     if (msg) msg.textContent = ok ? (isId ? 'Tersinkron!' : 'Synced.') : (isId ? 'Gagal sinkron.' : 'Sync failed.');
   });
 
+  container.querySelector('#btn-email-save')?.addEventListener('click', async () => {
+    const emailVal = (container.querySelector<HTMLInputElement>('#account-email-input')?.value ?? '').trim();
+    const msg = container.querySelector('#email-msg');
+    if (!emailVal || !emailVal.includes('@')) {
+      if (msg) msg.textContent = isId ? 'Masukkan alamat email yang valid.' : 'Enter a valid email address.';
+      return;
+    }
+    if (msg) msg.textContent = isId ? 'Menyimpan email...' : 'Saving email...';
+    const r = await ctx.syncClient.updateEmail(emailVal);
+    if (msg) {
+      msg.textContent = r.ok
+        ? isId ? 'Email pemulihan tersimpan!' : 'Recovery email saved!'
+        : (r.error ?? (isId ? 'Gagal menyimpan email.' : 'Failed to save email.'));
+    }
+    if (r.ok) {
+      renderSettingsView(container, ctx, applyTheme, onRequireAuth);
+    }
+  });
+
   container.querySelector('#btn-pw-save')?.addEventListener('click', async () => {
     const oldPw = container.querySelector<HTMLInputElement>('#pw-old')?.value ?? '';
     const newPw = container.querySelector<HTMLInputElement>('#pw-new')?.value ?? '';

@@ -172,6 +172,7 @@ function publicUser(array $u): array {
         'id' => (string)$u['id'],
         'username' => (string)$u['username'],
         'displayName' => (string)$u['displayName'],
+        'email' => (string)($u['email'] ?? ''),
         'isAdmin' => ($u['role'] ?? '') === 'admin',
     ];
 }
@@ -182,6 +183,10 @@ function isApproved(array $u): bool {
 
 function validateUsername(string $u): bool {
     return (bool)preg_match('/^[a-z0-9._-]{3,24}$/', $u);
+}
+
+function validateEmail(string $e): bool {
+    return strlen($e) >= 5 && strlen($e) <= 120 && filter_var($e, FILTER_VALIDATE_EMAIL) !== false;
 }
 
 function b64urlEncode(string $s): string {
@@ -560,6 +565,7 @@ if ($method === 'POST' && $route === 'auth/register') {
     $body = readBodyJson();
     $username = strtolower(trim((string)($body['username'] ?? '')));
     $displayName = trim((string)($body['displayName'] ?? ''));
+    $email = strtolower(trim((string)($body['email'] ?? '')));
     $password = (string)($body['password'] ?? '');
 
     if (!validateUsername($username)) {
@@ -569,15 +575,21 @@ if ($method === 'POST' && $route === 'auth/register') {
     if ($dnLen < 1 || $dnLen > 32) {
         sendJson(400, ['error' => 'Display name must be 1 to 32 characters.']);
     }
+    if (!validateEmail($email)) {
+        sendJson(400, ['error' => 'Please enter a valid recovery email address.']);
+    }
     if (strlen($password) < 6 || strlen($password) > 72) {
         sendJson(400, ['error' => 'Password must be at least 6 characters.']);
     }
 
-    $result = withFileLock('users', function () use ($USERS_FILE, $username, $displayName, $password): array {
+    $result = withFileLock('users', function () use ($USERS_FILE, $username, $displayName, $email, $password): array {
         $db = loadUsersDb();
         foreach ($db['users'] as $u) {
             if (($u['username'] ?? '') === $username) {
                 return ['status' => 409, 'body' => ['error' => 'That username is already taken.']];
+            }
+            if ($email !== '' && strtolower((string)($u['email'] ?? '')) === $email) {
+                return ['status' => 409, 'body' => ['error' => 'That email is already registered.']];
             }
         }
         $isFirst = count($db['users']) === 0;
@@ -585,6 +597,7 @@ if ($method === 'POST' && $route === 'auth/register') {
             'id' => 'usr_' . bin2hex(random_bytes(8)),
             'username' => $username,
             'displayName' => $displayName,
+            'email' => $email,
             'passwordHash' => password_hash($password, PASSWORD_DEFAULT),
             'role' => $isFirst ? 'admin' : 'user',
             'status' => $isFirst ? 'approved' : 'pending',
@@ -613,15 +626,20 @@ if ($method === 'POST' && $route === 'auth/register') {
 if ($method === 'POST' && $route === 'auth/login') {
     checkAuthRateLimit('login', 20, 900);
     $body = readBodyJson();
-    $username = strtolower(trim((string)($body['username'] ?? '')));
+    $identifier = strtolower(trim((string)($body['username'] ?? '')));
     $password = (string)($body['password'] ?? '');
 
     $found = null;
     foreach ($usersDb['users'] as $u) {
-        if (($u['username'] ?? '') === $username) { $found = $u; break; }
+        $uName = strtolower((string)($u['username'] ?? ''));
+        $uEmail = strtolower((string)($u['email'] ?? ''));
+        if ($identifier !== '' && ($uName === $identifier || ($uEmail !== '' && $uEmail === $identifier))) {
+            $found = $u;
+            break;
+        }
     }
     if (!$found || !password_verify($password, (string)($found['passwordHash'] ?? ''))) {
-        sendJson(401, ['error' => 'Invalid username or password.']);
+        sendJson(401, ['error' => 'Invalid username/email or password.']);
     }
     if (!isApproved($found)) {
         sendJson(403, ['error' => 'Waiting for admin approval.']);
@@ -634,6 +652,150 @@ if ($method === 'GET' && $route === 'auth/me') {
     $user = authenticateRequest($usersDb);
     if (!$user) sendJson(401, ['error' => 'Session expired.']);
     sendJson(200, ['ok' => true, 'user' => publicUser($user)]);
+}
+
+if ($method === 'POST' && $route === 'auth/email') {
+    $user = authenticateRequest($usersDb);
+    if (!$user) sendJson(401, ['error' => 'Please sign in.']);
+    $body = readBodyJson();
+    $email = strtolower(trim((string)($body['email'] ?? '')));
+    if (!validateEmail($email)) {
+        sendJson(400, ['error' => 'Please enter a valid email address.']);
+    }
+    $res = withFileLock('users', function () use ($USERS_FILE, $user, $email): array {
+        $db = loadUsersDb();
+        foreach ($db['users'] as $u) {
+            if (($u['id'] ?? '') !== $user['id'] && strtolower((string)($u['email'] ?? '')) === $email) {
+                return ['status' => 409, 'body' => ['error' => 'That email is already used by another account.']];
+            }
+        }
+        $updated = null;
+        foreach ($db['users'] as &$u) {
+            if (($u['id'] ?? '') === $user['id']) {
+                $u['email'] = $email;
+                $updated = $u;
+                break;
+            }
+        }
+        unset($u);
+        if (!$updated) return ['status' => 404, 'body' => ['error' => 'Account not found.']];
+        writeJsonAtomic($USERS_FILE, $db);
+        return ['status' => 200, 'body' => ['ok' => true, 'user' => publicUser($updated)]];
+    });
+    sendJson($res['status'], $res['body']);
+}
+
+if ($method === 'POST' && $route === 'auth/forgot-password') {
+    checkAuthRateLimit('forgot_pw', 6, 900);
+    $body = readBodyJson();
+    $identifier = strtolower(trim((string)($body['identifier'] ?? '')));
+    if ($identifier === '') {
+        sendJson(400, ['error' => 'Enter your username or registered email.']);
+    }
+
+    $sentEmail = null;
+    $sentCode = null;
+    $sentName = '';
+    withFileLock('users', function () use ($USERS_FILE, $identifier, &$sentEmail, &$sentCode, &$sentName): void {
+        $db = loadUsersDb();
+        foreach ($db['users'] as &$u) {
+            $uName = strtolower((string)($u['username'] ?? ''));
+            $uEmail = strtolower((string)($u['email'] ?? ''));
+            if ($uName === $identifier || ($uEmail !== '' && $uEmail === $identifier)) {
+                if (validateEmail($uEmail)) {
+                    $code = str_pad((string)random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+                    $u['resetCodeHash'] = hash('sha256', $code);
+                    $u['resetExpiresAt'] = time() + 900; // 15 minutes
+                    $u['resetAttempts'] = 0;
+                    writeJsonAtomic($USERS_FILE, $db);
+                    $sentEmail = $uEmail;
+                    $sentCode = $code;
+                    $sentName = (string)($u['displayName'] ?? $u['username'] ?? 'Athlete');
+                }
+                break;
+            }
+        }
+        unset($u);
+    });
+
+    if ($sentEmail !== null && $sentCode !== null) {
+        $host = preg_replace('/[^a-zA-Z0-9.-]/', '', (string)($_SERVER['HTTP_HOST'] ?? 'coachsaitama.my.id')) ?: 'coachsaitama.my.id';
+        $host = preg_replace('/^www\./i', '', $host);
+        $subject = 'Saitama Coach — Kode Reset Password Anda';
+        $message = "Halo {$sentName},\n\n"
+            . "Kami menerima permintaan reset kata sandi untuk akun Saitama Coach Anda.\n\n"
+            . "Kode Pemulihan 6 Digit: {$sentCode}\n"
+            . "Berlaku selama 15 menit.\n\n"
+            . "Masukkan kode ini di halaman Reset Password aplikasi Saitama Coach.\n"
+            . "Jika Anda tidak merasa meminta reset ini, abaikan email ini.\n\n"
+            . "— Saitama Coach";
+        $headers = implode("\r\n", [
+            "From: Saitama Coach <noreply@{$host}>",
+            "Reply-To: noreply@{$host}",
+            'MIME-Version: 1.0',
+            'Content-Type: text/plain; charset=UTF-8',
+        ]);
+        @mail($sentEmail, $subject, $message, $headers);
+    }
+
+    // Generic response to prevent account enumeration
+    sendJson(200, [
+        'ok' => true,
+        'message' => 'Jika username/email terdaftar dan memiliki email pemulihan, kode 6 digit telah dikirim. Cek Inbox atau folder Spam.',
+    ]);
+}
+
+if ($method === 'POST' && $route === 'auth/reset-password') {
+    checkAuthRateLimit('reset_pw', 10, 900);
+    $body = readBodyJson();
+    $identifier = strtolower(trim((string)($body['identifier'] ?? '')));
+    $code = preg_replace('/\s+/', '', (string)($body['code'] ?? ''));
+    $newPassword = (string)($body['newPassword'] ?? '');
+
+    if ($identifier === '' || !preg_match('/^\d{6}$/', $code)) {
+        sendJson(400, ['error' => 'Enter a valid username/email and 6-digit code.']);
+    }
+    if (strlen($newPassword) < 6 || strlen($newPassword) > 72) {
+        sendJson(400, ['error' => 'New password must be at least 6 characters.']);
+    }
+
+    $res = withFileLock('users', function () use ($USERS_FILE, $identifier, $code, $newPassword): array {
+        $db = loadUsersDb();
+        foreach ($db['users'] as &$u) {
+            $uName = strtolower((string)($u['username'] ?? ''));
+            $uEmail = strtolower((string)($u['email'] ?? ''));
+            if ($uName !== $identifier && ($uEmail === '' || $uEmail !== $identifier)) {
+                continue;
+            }
+            $storedHash = (string)($u['resetCodeHash'] ?? '');
+            $expiresAt = (int)($u['resetExpiresAt'] ?? 0);
+            $attempts = (int)($u['resetAttempts'] ?? 0);
+
+            if ($storedHash === '' || $expiresAt <= 0 || time() > $expiresAt) {
+                return ['status' => 400, 'body' => ['error' => 'Kode reset sudah kadaluarsa. Minta kode baru.']];
+            }
+            if ($attempts >= 5) {
+                unset($u['resetCodeHash'], $u['resetExpiresAt'], $u['resetAttempts']);
+                writeJsonAtomic($USERS_FILE, $db);
+                return ['status' => 429, 'body' => ['error' => 'Terlalu banyak percobaan salah. Minta kode reset baru.']];
+            }
+
+            if (!hash_equals($storedHash, hash('sha256', $code))) {
+                $u['resetAttempts'] = $attempts + 1;
+                writeJsonAtomic($USERS_FILE, $db);
+                return ['status' => 400, 'body' => ['error' => 'Kode 6 digit salah. Periksa email Anda.']];
+            }
+
+            $u['passwordHash'] = password_hash($newPassword, PASSWORD_DEFAULT);
+            $u['tokenVersion'] = ((int)($u['tokenVersion'] ?? 1)) + 1;
+            unset($u['resetCodeHash'], $u['resetExpiresAt'], $u['resetAttempts']);
+            writeJsonAtomic($USERS_FILE, $db);
+            return ['status' => 200, 'body' => ['ok' => true, 'message' => 'Password updated. Please sign in.']];
+        }
+        unset($u);
+        return ['status' => 400, 'body' => ['error' => 'Kode reset tidak valid atau akun tidak ditemukan.']];
+    });
+    sendJson($res['status'], $res['body']);
 }
 
 if ($method === 'POST' && $route === 'auth/password') {
