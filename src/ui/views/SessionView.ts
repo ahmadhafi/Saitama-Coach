@@ -151,6 +151,8 @@ export class SessionViewController {
         voiceCoach: ctx.voiceCoach,
         debugDefault: ctx.profile.debugOverlayDefault,
         guideDefault: ctx.profile.targetGuideDefault,
+        wearable: ctx.wearable,
+        userAgeYears: ctx.profile.ageYears,
         onCompleteSet: (res) => {
           this.sessionLogs.push({
             exerciseId: task.exerciseId,

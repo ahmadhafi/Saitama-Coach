@@ -1,5 +1,5 @@
 import { computeProgressInsights } from '../../domain/analytics';
-import { computeDailyReadiness, shouldRecommendDeload } from '../../domain/gymScience';
+import { shouldRecommendDeload } from '../../domain/gymScience';
 import { buildStructuredProgramSteps } from '../../domain/programStructure';
 import {
   customProgramToWorkoutProgram,
@@ -8,9 +8,11 @@ import {
   type WorkoutProgram,
 } from '../../domain/workouts';
 import { getLang, t, tFocus } from '../../i18n/translations';
+import { buildHomeWearableSummary } from '../../services/wearable';
 import type { AppContext } from '../context';
 import { escapeHtml } from '../utils/html';
 import { icon } from '../utils/icons';
+import { computeHeartRateZone, renderRealLiveHrGraphSvg } from '../components/LiveHeartRateUiHelpers';
 
 const FOCUS_TABS: BodyFocusArea[] = [
   'Abs',
@@ -97,52 +99,11 @@ function renderLightningLevel(level: WorkoutProgram['level']): string {
   return `<div class="hw2-bolts" aria-label="${level}">${bolts}</div>`;
 }
 
-function renderHrZoneWaveformSvg(): string {
-  // Smooth glowing Cyan -> Electric Lime real-time HR curve matching Image 1 Screen 1
-  const pts = [
-    [32, 74], [48, 69], [64, 62], [80, 56], [96, 51],
-    [112, 49], [128, 48], [144, 46], [160, 41], [176, 44],
-    [192, 51], [208, 54], [224, 47], [240, 42], [256, 39],
-    [272, 43], [288, 46], [302, 44],
-  ];
-  const line = pts.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x} ${y}`).join(' ');
-  const area = `${line} L302 92 L32 92 Z`;
-  return `
-    <svg viewBox="0 0 320 112" class="fm-hr-svg" aria-label="Heart rate zone waveform">
-      <defs>
-        <linearGradient id="fmHrStroke" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0%" stop-color="#00E5FF" />
-          <stop offset="55%" stop-color="#39FF14" />
-          <stop offset="100%" stop-color="#84FF1E" />
-        </linearGradient>
-        <linearGradient id="fmHrFill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#39FF14" stop-opacity="0.32" />
-          <stop offset="55%" stop-color="#00E5FF" stop-opacity="0.16" />
-          <stop offset="100%" stop-color="#0A0F14" stop-opacity="0" />
-        </linearGradient>
-      </defs>
-      <!-- Horizontal gridlines -->
-      <line x1="30" y1="22" x2="310" y2="22" stroke="rgba(255,255,255,0.06)" stroke-width="1" />
-      <line x1="30" y1="46" x2="310" y2="46" stroke="rgba(255,255,255,0.06)" stroke-width="1" />
-      <line x1="30" y1="70" x2="310" y2="70" stroke="rgba(255,255,255,0.06)" stroke-width="1" />
-      <line x1="30" y1="92" x2="310" y2="92" stroke="rgba(255,255,255,0.08)" stroke-width="1" />
-      <!-- Y-axis BPM ticks -->
-      <text x="24" y="25" text-anchor="end" class="fm-chart-lbl">180</text>
-      <text x="24" y="49" text-anchor="end" class="fm-chart-lbl">140</text>
-      <text x="24" y="73" text-anchor="end" class="fm-chart-lbl">100</text>
-      <text x="24" y="95" text-anchor="end" class="fm-chart-lbl">60</text>
-      <!-- Area & Glowing Line -->
-      <path d="${area}" fill="url(#fmHrFill)" />
-      <path d="${line}" fill="none" stroke="url(#fmHrStroke)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
-      <circle cx="302" cy="44" r="4.5" fill="#ffffff" stroke="#39FF14" stroke-width="2" />
-      <!-- X-axis Time ticks -->
-      <text x="34" y="108" text-anchor="start" class="fm-chart-lbl">0:00</text>
-      <text x="102" y="108" text-anchor="middle" class="fm-chart-lbl">5:00</text>
-      <text x="172" y="108" text-anchor="middle" class="fm-chart-lbl">10:00</text>
-      <text x="242" y="108" text-anchor="middle" class="fm-chart-lbl">15:00</text>
-      <text x="308" y="108" text-anchor="end" class="fm-chart-lbl">20:00</text>
-    </svg>
-  `;
+function formatSleepHoursLabel(hours: number | null): string {
+  if (hours === null || !Number.isFinite(hours) || hours <= 0) return '—';
+  const h = Math.floor(hours);
+  const m = Math.round((hours - h) * 60);
+  return `${h}h ${m}m`;
 }
 
 export function renderHomeView(container: HTMLElement, ctx: AppContext): void {
@@ -172,17 +133,57 @@ export function renderHomeView(container: HTMLElement, ctx: AppContext): void {
   let setRows: ExecutiveSetRow[] = buildSetsForPreset(EXEC_EXERCISES[0]!);
 
   const ins = computeProgressInsights({ profile, dayLogs, runs, todayISO });
-  const todayWellness = ctx.wellnessLogs[todayISO] ?? null;
-  const readiness = computeDailyReadiness(todayWellness, profile);
   const deloadDue = shouldRecommendDeload(dayLogs, profile);
   const customList = (profile.customPrograms ?? []).map(customProgramToWorkoutProgram);
+  const userId = ctx.syncClient.getStatus().user?.id ?? 'local_user';
+
+  let liveUnsub: (() => void) | null = null;
+  let lastHomeLivePaintMs = 0;
+
+  const stopHomeLiveSub = () => {
+    if (liveUnsub) {
+      liveUnsub();
+      liveUnsub = null;
+    }
+  };
+
+  const onHomeHashLeave = () => {
+    const h = window.location.hash;
+    if (h && h !== '#' && h !== '#/' && !h.startsWith('#/today')) {
+      stopHomeLiveSub();
+      window.removeEventListener('hashchange', onHomeHashLeave);
+    }
+  };
+  window.addEventListener('hashchange', onHomeHashLeave);
 
   const paintAll = () => {
     const preset = EXEC_EXERCISES[execIdx] ?? EXEC_EXERCISES[0]!;
     const activeSet = setRows.find((s) => s.status === 'active') ?? setRows[setRows.length - 1]!;
     const targetReps = activeSet.reps;
     const tempoLabel = TEMPO_MODES[tempoIdx] ?? '3-1-1';
-    const currentHr = activeSet.status === 'active' ? 142 : 118;
+
+    const homeWearable = buildHomeWearableSummary(ctx.wearable, userId, ctx.workoutHistory);
+    const hrInfo = homeWearable.heartRate;
+    const hrBpmDisplay = hrInfo.bpm !== null ? String(hrInfo.bpm) : '--';
+    const hrZone = computeHeartRateZone(hrInfo.bpm, profile.ageYears, isId);
+    const hrSubtitle =
+      hrInfo.kind === 'live'
+        ? isId ? hrInfo.labelId : hrInfo.labelEn
+        : hrInfo.kind === 'last_recorded'
+          ? `${isId ? hrInfo.labelId : hrInfo.labelEn}${hrInfo.sourceName ? ` • ${hrInfo.sourceName}` : ''}`
+          : isId ? 'Belum ada data detak jantung' : 'No heart rate data yet';
+    const lastSyncText = homeWearable.lastSyncAtISO
+      ? homeWearable.lastSyncAtISO.slice(11, 16)
+      : '—';
+    const stepsText = homeWearable.dailySteps !== null ? homeWearable.dailySteps.toLocaleString() : '—';
+    const activeKcalText =
+      homeWearable.activeCaloriesKcal !== null ? `${Math.round(homeWearable.activeCaloriesKcal)} kcal` : '—';
+    const totalKcalText =
+      homeWearable.totalCaloriesKcal !== null ? `${Math.round(homeWearable.totalCaloriesKcal)} kcal` : '—';
+    const sleepText = formatSleepHoursLabel(homeWearable.sleepDurationHours);
+    const deviceStatusLabel = isId
+      ? homeWearable.connectedDeviceLabelId
+      : homeWearable.connectedDeviceLabelEn;
 
     let advisoryHtml = '';
     if (profile.recoveryMode === 'low_impact_cycle') {
@@ -193,12 +194,14 @@ export function renderHomeView(container: HTMLElement, ctx: AppContext): void {
 
     container.innerHTML = `
       <div class="fm-home">
-        <!-- SCREEN 1: EXECUTIVE WORKOUT TRACKING HEADER (Exact Image 1 Left) -->
+        <!-- SCREEN 1: EXECUTIVE WORKOUT TRACKING HEADER -->
         <header class="fm-s1-topbar">
           <div>
             <h1 class="fm-s1-title">${isId ? 'Workout Tracking' : 'Workout Tracking'}</h1>
           </div>
-          <span class="fm-live-pill is-solid"><span class="fm-live-dot-dark"></span>LIVE</span>
+          <button id="btn-home-device-status" type="button" class="${homeWearable.isLiveStreaming ? 'fm-live-pill is-solid' : 'fm-chip-cyan'}" style="cursor:pointer">
+            ${homeWearable.isLiveStreaming ? '<span class="fm-live-dot-dark"></span>LIVE' : escapeHtml(deviceStatusLabel)}
+          </button>
         </header>
 
         <div class="row-between" style="gap:8px;flex-wrap:wrap">
@@ -207,13 +210,13 @@ export function renderHomeView(container: HTMLElement, ctx: AppContext): void {
             <button id="btn-cycle-exec" class="fm-chip-cyan" type="button" style="cursor:pointer">
               ${icon('sliders', 12)} <span>${isId ? 'Ganti Gerakan' : 'Switch Lift'}</span>
             </button>
-            <span class="fm-chip-cyan tabular">${icon('flame', 12)} ${ins.currentStreakDays}${isId ? 'h' : 'd'} &bull; ${readiness.score}%</span>
+            <span class="fm-chip-cyan tabular">${icon('flame', 12)} ${ins.currentStreakDays}${isId ? 'h' : 'd'}</span>
           </div>
         </div>
 
         ${advisoryHtml}
 
-        <!-- 1. Active Exercise + Reps + Glowing Tempo Control Dial (Exact Image 1 Top Card) -->
+        <!-- 1. Active Exercise + Reps + Glowing Tempo Control Dial -->
         <section class="fm-glass-card fm-s1-hero">
           <img class="fm-s1-thumb" src="${escapeHtml(preset.image)}" alt="${escapeHtml(preset.name)}" />
           <div class="fm-s1-meta">
@@ -228,7 +231,7 @@ export function renderHomeView(container: HTMLElement, ctx: AppContext): void {
           <button id="btn-cycle-tempo" class="fm-tempo-dial" type="button" aria-label="Change tempo">
             <svg viewBox="0 0 88 88" class="fm-tempo-svg">
               <defs>
-                <linearGradient id="fmTempoGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <linearGradient id="fmTempoGrad" x1="0" y1="0" x2="100%" y2="100%">
                   <stop offset="0%" stop-color="#39FF14" />
                   <stop offset="55%" stop-color="#00E5FF" />
                   <stop offset="100%" stop-color="#06B6D4" />
@@ -246,29 +249,68 @@ export function renderHomeView(container: HTMLElement, ctx: AppContext): void {
           </button>
         </section>
 
-        <!-- 2. Heart Rate Zone Real-Time Telemetry Card (Exact Image 1 Middle Card) -->
+        <!-- 2. Real Wearable Heart Rate & Daily Activity Telemetry Card -->
         <section class="fm-glass-card fm-s1-card">
           <div class="fm-s1-card-head">
-            <span class="fm-s1-hr-title"><span class="fm-heart-red">${icon('heart', 15)}</span> Heart Rate Zone</span>
-            <button id="btn-open-live-companion" class="fm-link-btn" type="button">${isId ? 'Live Watch' : 'Live Watch'} ›</button>
+            <span class="fm-s1-hr-title"><span class="fm-heart-red">${icon('heart', 15)}</span> ${hrInfo.kind === 'live' ? 'Live Heart Rate' : isId ? 'Detak Jantung & Aktivitas' : 'Heart Rate & Activity'}</span>
+            <button id="btn-open-live-companion" class="fm-link-btn" type="button">${isId ? 'Perangkat' : 'Devices'} ›</button>
           </div>
           <div class="fm-s1-hr-top">
-            <div>
-              <div class="fm-s1-bpm tabular"><strong>${currentHr}</strong><span> bpm</span></div>
-              <div class="small muted">${isId ? 'Saat Ini' : 'Current'}</div>
+            <div style="min-width:0">
+              <div class="fm-s1-bpm tabular"><strong>${escapeHtml(hrBpmDisplay)}</strong><span> bpm</span></div>
+              <div class="small muted" style="overflow-wrap:anywhere">${escapeHtml(hrSubtitle)}</div>
             </div>
             <div class="fm-zone-badge">
               <span class="fm-zone-heart">${icon('heart', 13)}</span>
               <div>
-                <div class="fm-zone-title">Zone 3</div>
-                <div class="fm-zone-sub">${isId ? 'Moderat' : 'Moderate'}</div>
+                <div class="fm-zone-title">${escapeHtml(hrZone ? hrZone.label : '—')}</div>
+                <div class="fm-zone-sub">${escapeHtml(hrZone ? hrZone.range : (isId ? 'Menunggu sensor' : 'Awaiting sensor'))}</div>
               </div>
             </div>
           </div>
-          ${renderHrZoneWaveformSvg()}
+          ${
+            hrInfo.kind === 'live'
+              ? renderRealLiveHrGraphSvg(hrInfo.chartData, isId)
+              : ''
+          }
+          <div class="cd-status-grid" style="margin-top:8px">
+            <div class="cd-stat-box">
+              <span class="small muted">${isId ? 'Langkah Hari Ini' : 'Daily Steps'}</span>
+              <strong class="tabular">${escapeHtml(stepsText)}</strong>
+            </div>
+            <div class="cd-stat-box">
+              <span class="small muted">${isId ? 'Kalori Aktif' : 'Active Calories'}</span>
+              <strong class="tabular">${escapeHtml(activeKcalText)}</strong>
+            </div>
+            <div class="cd-stat-box">
+              <span class="small muted">${isId ? 'Kalori Total' : 'Total Calories'}</span>
+              <strong class="tabular">${escapeHtml(totalKcalText)}</strong>
+            </div>
+            <div class="cd-stat-box">
+              <span class="small muted">${isId ? 'Durasi Tidur' : 'Sleep Duration'}</span>
+              <strong class="tabular">${escapeHtml(sleepText)}</strong>
+            </div>
+          </div>
+          ${
+            homeWearable.dailyActivityProgressPct !== null
+              ? `
+                <div style="margin-top:8px">
+                  <div class="row-between small muted">
+                    <span>${isId ? 'Progres Aktivitas Harian' : 'Daily Activity Progress'}</span>
+                    <span class="tabular">${homeWearable.dailyActivityProgressPct}% (${escapeHtml(stepsText)} / ${homeWearable.stepGoal.toLocaleString()})</span>
+                  </div>
+                  <div class="progress-track" style="margin-top:4px"><div class="progress-fill" style="width:${homeWearable.dailyActivityProgressPct}%"></div></div>
+                </div>
+              `
+              : ''
+          }
+          <div class="row-between small muted" style="margin-top:8px;gap:8px;flex-wrap:wrap">
+            <span>${escapeHtml(deviceStatusLabel)}</span>
+            <span class="tabular">${isId ? 'Sinkron terakhir:' : 'Last sync:'} ${escapeHtml(lastSyncText)}</span>
+          </div>
         </section>
 
-        <!-- 3. Upcoming Sets Interactive Checklist Table (Exact Image 1 Bottom Card) -->
+        <!-- 3. Upcoming Sets Interactive Checklist Table -->
         <section class="fm-glass-card fm-s1-card">
           <div class="fm-s1-card-head">
             <span class="fm-s1-sets-title"><span style="color:var(--cyan)">${icon('target', 15)}</span> ${isId ? 'Upcoming Sets' : 'Upcoming Sets'}</span>
@@ -550,8 +592,15 @@ export function renderHomeView(container: HTMLElement, ctx: AppContext): void {
       }
       ctx.navigate('report');
     };
+    container.querySelector('#btn-home-device-status')?.addEventListener('click', () => {
+      stopHomeLiveSub();
+      ctx.navigate('devices');
+    });
     container.querySelector('#qa-live-watch')?.addEventListener('click', openLiveWatch);
-    container.querySelector('#btn-open-live-companion')?.addEventListener('click', openLiveWatch);
+    container.querySelector('#btn-open-live-companion')?.addEventListener('click', () => {
+      stopHomeLiveSub();
+      ctx.navigate('devices');
+    });
     container.querySelector('#btn-more-challenges')?.addEventListener('click', () => ctx.navigate('discover'));
     container.querySelector('#btn-create-custom')?.addEventListener('click', () => ctx.openBuilder());
 
@@ -581,4 +630,14 @@ export function renderHomeView(container: HTMLElement, ctx: AppContext): void {
   };
 
   paintAll();
+  liveUnsub = ctx.wearable.liveHeartRate.subscribe(() => {
+    if (!container.isConnected) {
+      stopHomeLiveSub();
+      return;
+    }
+    const now = Date.now();
+    if (now - lastHomeLivePaintMs < 750) return;
+    lastHomeLivePaintMs = now;
+    paintAll();
+  });
 }

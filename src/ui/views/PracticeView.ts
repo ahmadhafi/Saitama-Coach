@@ -57,6 +57,8 @@ export class PracticeViewController {
         voiceCoach: ctx.voiceCoach,
         debugDefault: ctx.profile.debugOverlayDefault,
         guideDefault: ctx.profile.targetGuideDefault,
+        wearable: ctx.wearable,
+        userAgeYears: ctx.profile.ageYears,
         onCompleteSet: (res) => {
           if (resultEl) {
             resultEl.textContent = `Saved practice summary (${getCameraExerciseSpec(this.selectedId).name}): ${res.validReps} valid rep(s), ${res.rejectedReps} uncounted fault(s), logged via ${res.loggedVia}.`;
@@ -80,6 +82,8 @@ export class PracticeViewController {
       voiceCoach: ctx.voiceCoach,
       debugDefault: ctx.profile.debugOverlayDefault,
       guideDefault: ctx.profile.targetGuideDefault,
+      wearable: ctx.wearable,
+      userAgeYears: ctx.profile.ageYears,
       onCompleteSet: (res) => {
         if (resultEl) {
           resultEl.textContent = `Saved practice summary (${getCameraExerciseSpec(this.selectedId).name}): ${res.validReps} valid rep(s), ${res.rejectedReps} uncounted fault(s), logged via ${res.loggedVia}.`;

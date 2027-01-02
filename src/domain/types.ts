@@ -281,4 +281,13 @@ export interface WorkoutHistoryEntry {
   cameraValidReps: number;
   cameraRejectedReps: number;
   createdAtISO: string;
+  /** Optional backward-compatible wearable telemetry metadata (Phase 08) */
+  heartRateAverage?: number;
+  heartRateMaximum?: number;
+  heartRateMinimum?: number;
+  heartRateSource?: string;
+  heartRateSampleCount?: number;
+  wearableBrand?: string;
+  wearableModel?: string;
+  wearableConnectionMethod?: string;
 }

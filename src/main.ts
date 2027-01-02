@@ -18,6 +18,7 @@ import type {
 } from './domain/types';
 import { getProgramById } from './domain/workouts';
 import { getLang, setLang, t, type AppLanguage } from './i18n/translations';
+import { WearableManager } from './services/wearable';
 import { CoachStore } from './storage/db';
 import { SyncClient } from './storage/syncClient';
 import type { AppContext, RouteId } from './ui/context';
@@ -28,6 +29,7 @@ import { renderHomeView } from './ui/views/HomeView';
 type DiscoverCtrl = import('./ui/views/DiscoverView').DiscoverViewController;
 type ProgramCtrl = import('./ui/views/ProgramDetailView').ProgramDetailController;
 type SessionCtrl = import('./ui/views/SessionView').SessionViewController;
+type DevicesCtrl = import('./ui/views/ConnectedDevicesView').ConnectedDevicesController;
 
 // 5-tab Pro Navigation matching reference board: Home | Workouts | Nutrition | Progress | Profile
 const NAV_ITEMS: ReadonlyArray<{ id: RouteId; labelKey: string; icon: string }> = [
@@ -96,6 +98,7 @@ function parseHash(): { route: RouteId; programId: string | null } {
     case 'runs':
     case 'report':
     case 'settings':
+    case 'devices':
       return { route: raw, programId: null };
     default:
       return { route: 'today', programId: null };
@@ -147,6 +150,11 @@ async function bootstrap(): Promise<void> {
   await store.init();
   const syncClient = new SyncClient();
   const voiceCoach = new VoiceCoach();
+  const wearable = new WearableManager({
+    healthSyncOptions: {
+      requireExplicitAccountLinkForAutoSync: true,
+    },
+  });
   const unlockAudioOnce = () => {
     voiceCoach.unlock();
     window.removeEventListener('pointerdown', unlockAudioOnce);
@@ -162,6 +170,7 @@ async function bootstrap(): Promise<void> {
   let sessionCtrl: SessionCtrl | null = null;
   let discoverCtrl: DiscoverCtrl | null = null;
   let programCtrl: ProgramCtrl | null = null;
+  let devicesCtrl: DevicesCtrl | null = null;
 
   let profile: UserProfile = await store.getProfile();
   let dayLogs: Record<string, DayLog> = await store.getAllDayLogs();
@@ -190,6 +199,7 @@ async function bootstrap(): Promise<void> {
     store,
     syncClient,
     voiceCoach,
+    wearable,
     profile,
     todayISO,
     prescribedToday: getPrescribedDay(todayISO, profile, reconciled.weekStates),
@@ -258,7 +268,9 @@ async function bootstrap(): Promise<void> {
           ? 'discover'
           : active === 'insights'
             ? 'report'
-            : active;
+            : active === 'devices'
+              ? 'settings'
+              : active;
     return NAV_ITEMS.map(
       (item) =>
         `<button class="nav-btn" data-route="${item.id}" ${item.id === activeTab ? 'aria-current="page"' : ''}>
@@ -351,6 +363,7 @@ async function bootstrap(): Promise<void> {
     sessionCtrl?.dispose();
     discoverCtrl?.dispose();
     programCtrl?.dispose();
+    devicesCtrl?.dispose();
 
     const st = syncClient.getStatus();
     if (!st.signedIn && !allowOfflineGuest) {
@@ -460,6 +473,32 @@ async function bootstrap(): Promise<void> {
         });
         break;
       }
+      case 'devices': {
+        if (!wearable.isFeatureEnabled()) {
+          showLoadingPlaceholder();
+          const { renderSettingsView } = await import('./ui/views/SettingsView');
+          if (mySeq !== renderSeq) return;
+          renderSettingsView(outlet, ctx, applyTheme, () => {
+            allowOfflineGuest = false;
+            void renderRoute();
+          });
+          break;
+        }
+        const queryStr = window.location.hash.split('?')[1] ?? '';
+        const screenParam = new URLSearchParams(queryStr).get('screen');
+        const initialScreen =
+          screenParam === 'wizard' || screenParam === 'live_hr' || screenParam === 'permissions'
+            ? screenParam
+            : 'home';
+        if (!devicesCtrl) {
+          showLoadingPlaceholder();
+          const { ConnectedDevicesController } = await import('./ui/views/ConnectedDevicesView');
+          if (mySeq !== renderSeq) return;
+          devicesCtrl = new ConnectedDevicesController();
+        }
+        devicesCtrl.render(outlet, ctx, initialScreen);
+        break;
+      }
       case 'today':
       default:
         renderHomeView(outlet, ctx);
@@ -496,7 +535,27 @@ async function bootstrap(): Promise<void> {
     void renderRoute();
   });
 
+  // Polite Health Connect sync on app launch & resume ONLY when feature enabled,
+  // permissions granted, auto-sync enabled, AND active account explicitly confirmed link
+  const triggerLifecycleHealthSync = (mode: 'open' | 'resume') => {
+    if (!wearable.isFeatureEnabled()) return;
+    const avail = wearable.healthConnect.checkAvailability();
+    if (avail.authorizationState !== 'authorized' && avail.authorizationState !== 'partial') return;
+    const uid = syncClient.getStatus().user?.id ?? 'local_user';
+    if (mode === 'open') {
+      void wearable.healthSync.onAppOpen(uid);
+    } else {
+      void wearable.healthSync.onAppResume(uid);
+    }
+  };
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    triggerLifecycleHealthSync('resume');
+  });
+
   await renderRoute();
+  triggerLifecycleHealthSync('open');
 
   // Controlled Service Worker update: NEVER force-reload mid-workout!
   if ('serviceWorker' in navigator && import.meta.env.PROD) {

@@ -32,7 +32,7 @@ echo "[2/6] Linking resources & AndroidManifest..."
   --manifest "${SRC_DIR}/AndroidManifest.xml" \
   --java "${GEN_DIR}" \
   --min-sdk-version 26 \
-  --target-sdk-version 34 \
+  --target-sdk-version 35 \
   --version-code 5 \
   --version-name "1.4.0" \
   -o "${APK_UNALIGNED}" \
@@ -43,7 +43,7 @@ javac -source 11 -target 11 \
   -classpath "${PLATFORM_JAR}" \
   -d "${OBJ_DIR}" \
   "${GEN_DIR}/com/ahmadhafi/saitamacoach/R.java" \
-  "${SRC_DIR}/java/com/ahmadhafi/saitamacoach/MainActivity.java"
+  "${SRC_DIR}/java/com/ahmadhafi/saitamacoach/"*.java
 
 echo "[4/6] Converting bytecode to DEX with d8..."
 "${BUILD_TOOLS}/d8" \

@@ -47,6 +47,8 @@ import android.widget.Toast;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Saitama Coach — Native Android Focus Wrapper (v1.4.0).
@@ -67,6 +69,9 @@ public class MainActivity extends Activity {
     private static final int REQ_CAMERA = 1001;
     private static final int REQ_FILE_CHOOSER = 1002;
     private static final int REQ_SAVE_FILE = 1003;
+    private static final int REQ_BLE_PERMISSIONS = 1004;
+    private static final int REQ_HEALTH_PERMISSIONS = 1005;
+    private static final int REQ_ENABLE_BLUETOOTH = 1006;
 
     private FrameLayout rootLayout;
     private WebView webView;
@@ -80,6 +85,9 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> filePathCallback;
     private String pendingSaveContent;
     private long lastBackPressMs = 0L;
+    private volatile String currentWebUrl = "";
+    private final ExecutorService hcExecutor = Executors.newSingleThreadExecutor();
+    private BleHeartRateManager bleManager;
 
     // Native Android Text-to-Speech engine (WebView speechSynthesis is unsupported/broken on Android)
     private TextToSpeech tts;
@@ -160,6 +168,7 @@ public class MainActivity extends Activity {
         }
 
         initNativeTts();
+        bleManager = new BleHeartRateManager(this, this::dispatchBleEvent);
         setupWebView();
         setupLoadingBar();
         setupFirstLaunchView();
@@ -350,7 +359,13 @@ public class MainActivity extends Activity {
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                currentWebUrl = url != null ? url : "";
+            }
+
+            @Override
             public void onPageFinished(WebView view, String url) {
+                currentWebUrl = url != null ? url : "";
                 if (loadingBar != null) loadingBar.setVisibility(View.GONE);
             }
 
@@ -725,6 +740,19 @@ public class MainActivity extends Activity {
             }
             webView = null;
         }
+        if (bleManager != null) {
+            try {
+                bleManager.destroy();
+            } catch (Throwable ignored) {
+                // Ignore
+            }
+            bleManager = null;
+        }
+        try {
+            hcExecutor.shutdownNow();
+        } catch (Throwable ignored) {
+            // Ignore
+        }
         super.onDestroy();
     }
 
@@ -747,12 +775,54 @@ public class MainActivity extends Activity {
                 // Ignore
             }
             pendingWebPermission = null;
+            return;
         }
+        if (requestCode == REQ_BLE_PERMISSIONS || requestCode == REQ_HEALTH_PERMISSIONS) {
+            boolean allGranted = grantResults != null && grantResults.length > 0;
+            if (grantResults != null) {
+                for (int r : grantResults) {
+                    if (r != PackageManager.PERMISSION_GRANTED) {
+                        allGranted = false;
+                        break;
+                    }
+                }
+            }
+            String scope = requestCode == REQ_BLE_PERMISSIONS ? "ble" : "health_connect";
+            dispatchWearablePermissionEvent(scope, allGranted);
+        }
+    }
+
+    private boolean isTrustedBridgeCaller() {
+        return WearableNativePreparation.isTrustedOrigin(currentWebUrl, getSavedServerUrl());
+    }
+
+    private void dispatchWearablePermissionEvent(String scope, boolean granted) {
+        if (webView == null || !isTrustedBridgeCaller()) return;
+        runOnUiThread(() -> {
+            if (webView == null) return;
+            try {
+                String capsJson = WearableNativePreparation.buildCapabilitiesJson(MainActivity.this, true);
+                String safeScope = "ble".equals(scope) ? "ble" : "health_connect";
+                String js = "(function(){try{window.dispatchEvent(new CustomEvent('saitama:wearable-permissions',{detail:{"
+                    + "scope:'" + safeScope + "',"
+                    + "granted:" + (granted ? "true" : "false") + ","
+                    + "capabilities:" + capsJson
+                    + "}}));}catch(e){}})();";
+                webView.evaluateJavascript(js, null);
+            } catch (Throwable ignored) {
+                // Safe no-op if WebView detached
+            }
+        });
     }
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_ENABLE_BLUETOOTH) {
+            boolean enabled = (resultCode == RESULT_OK) || WearableNativePreparation.isBluetoothEnabled(this);
+            dispatchBleEvent("{\"type\":\"bluetooth_enable_result\",\"enabled\":" + (enabled ? "true" : "false") + "}");
+            return;
+        }
         if (requestCode == REQ_FILE_CHOOSER && filePathCallback != null) {
             Uri[] results = null;
             if (resultCode == RESULT_OK && data != null && data.getData() != null) {
@@ -879,5 +949,262 @@ public class MainActivity extends Activity {
                 }
             });
         }
+
+        /**
+         * Phase 02 Native Wearable Preparation — strictly gated by trusted origin.
+         */
+        @JavascriptInterface
+        public String getWearableCapabilities() {
+            if (!isTrustedBridgeCaller()) {
+                return "{\"trustedOrigin\":false,\"error\":\"untrusted_origin\"}";
+            }
+            return WearableNativePreparation.buildCapabilitiesJson(MainActivity.this, true);
+        }
+
+        @JavascriptInterface
+        public void requestBlePermissions() {
+            if (!isTrustedBridgeCaller()) return;
+            runOnUiThread(() -> {
+                try {
+                    String[] required = WearableNativePreparation.getRequiredBlePermissions();
+                    String[] missing = WearableNativePreparation.getMissingPermissions(MainActivity.this, required);
+                    if (missing.length == 0) {
+                        dispatchWearablePermissionEvent("ble", true);
+                    } else {
+                        requestPermissions(missing, REQ_BLE_PERMISSIONS);
+                    }
+                } catch (Throwable ignored) {
+                    dispatchWearablePermissionEvent("ble", false);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void requestHealthConnectPermissions() {
+            if (!isTrustedBridgeCaller()) return;
+            runOnUiThread(() -> {
+                try {
+                    if (Build.VERSION.SDK_INT >= 34) {
+                        String[] missing = WearableNativePreparation.getMissingPermissions(
+                            MainActivity.this,
+                            WearableNativePreparation.HEALTH_CONNECT_READ_PERMISSIONS
+                        );
+                        if (missing.length == 0) {
+                            dispatchWearablePermissionEvent("health_connect", true);
+                        } else {
+                            requestPermissions(missing, REQ_HEALTH_PERMISSIONS);
+                        }
+                    } else {
+                        openHealthConnectSettings();
+                    }
+                } catch (Throwable ignored) {
+                    openHealthConnectSettings();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void requestHealthConnectPermissionsForMetrics(String metricsCsv) {
+            if (!isTrustedBridgeCaller()) return;
+            runOnUiThread(() -> {
+                try {
+                    if (Build.VERSION.SDK_INT >= 34) {
+                        String[] scoped = WearableNativePreparation.resolvePermissionsForMetrics(metricsCsv);
+                        if (scoped.length == 0) {
+                            dispatchWearablePermissionEvent("health_connect", false);
+                            return;
+                        }
+                        String[] missing = WearableNativePreparation.getMissingPermissions(MainActivity.this, scoped);
+                        if (missing.length == 0) {
+                            dispatchWearablePermissionEvent("health_connect", true);
+                        } else {
+                            requestPermissions(missing, REQ_HEALTH_PERMISSIONS);
+                        }
+                    } else {
+                        openHealthConnectSettings();
+                    }
+                } catch (Throwable ignored) {
+                    openHealthConnectSettings();
+                }
+            });
+        }
+
+        /**
+         * Phase 04 Async Real Health Connect Data Bridge.
+         * Executes paginated reads, native aggregation, or origin discovery off the UI thread
+         * and dispatches CustomEvent('saitama:hc-response', { detail: { requestId, payload } }).
+         */
+        @JavascriptInterface
+        public void hcInvokeAsync(String requestId, String action, String payloadJson) {
+            if (!isTrustedBridgeCaller()) {
+                dispatchHcAsyncResponse(requestId, "{\"ok\":false,\"errorCode\":\"UNTRUSTED_ORIGIN\"}");
+                return;
+            }
+            final String safeId = requestId != null ? requestId : "";
+            final String safeAction = action != null ? action : "";
+            final String safePayload = payloadJson != null ? payloadJson : "{}";
+
+            hcExecutor.execute(() -> {
+                String resultJson;
+                try {
+                    if ("list_origins".equals(safeAction)) {
+                        resultJson = HealthConnectDataReader.listDetectedDataOriginsJson(MainActivity.this, hcExecutor);
+                    } else if ("read_records".equals(safeAction)) {
+                        resultJson = HealthConnectDataReader.readRecordsJson(MainActivity.this, hcExecutor, safePayload);
+                    } else if ("aggregate".equals(safeAction)) {
+                        resultJson = HealthConnectDataReader.aggregateMetricsJson(MainActivity.this, hcExecutor, safePayload);
+                    } else {
+                        resultJson = "{\"ok\":false,\"errorCode\":\"UNSUPPORTED_ACTION\"}";
+                    }
+                } catch (Throwable t) {
+                    resultJson = "{\"ok\":false,\"errorCode\":\"HEALTH_CONNECT_READ_FAILED\"}";
+                }
+                dispatchHcAsyncResponse(safeId, resultJson);
+            });
+        }
+
+        @JavascriptInterface
+        public void openHealthConnectSettings() {
+            if (!isTrustedBridgeCaller()) return;
+            runOnUiThread(() -> {
+                try {
+                    Intent intent = WearableNativePreparation.createManageHealthPermissionsIntent(MainActivity.this);
+                    startActivity(intent);
+                } catch (Throwable ignored) {
+                    Toast.makeText(
+                        MainActivity.this,
+                        "Health Connect tidak tersedia di perangkat ini",
+                        Toast.LENGTH_SHORT
+                    ).show();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void openHealthPrivacyPolicy() {
+            if (!isTrustedBridgeCaller()) return;
+            runOnUiThread(() -> {
+                try {
+                    startActivity(new Intent(MainActivity.this, PermissionsRationaleActivity.class));
+                } catch (Throwable ignored) {
+                    // Safe fallback
+                }
+            });
+        }
+
+        /**
+         * Phase 05 Real-Time Native Android BLE GATT Bridge (0x180D / 0x2A37).
+         * Strictly gated by trusted origin — replaces navigator.bluetooth on Android WebView.
+         */
+        @JavascriptInterface
+        public void bleRequestEnable() {
+            if (!isTrustedBridgeCaller()) return;
+            runOnUiThread(() -> {
+                try {
+                    if (WearableNativePreparation.isBluetoothEnabled(MainActivity.this)) {
+                        dispatchBleEvent("{\"type\":\"bluetooth_enable_result\",\"enabled\":true}");
+                        return;
+                    }
+                    Intent enableIntent = new Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_ENABLE);
+                    startActivityForResult(enableIntent, REQ_ENABLE_BLUETOOTH);
+                } catch (Throwable ignored) {
+                    dispatchBleEvent("{\"type\":\"bluetooth_enable_result\",\"enabled\":false}");
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void bleStartScan(boolean unfilteredFallback, int timeoutMs) {
+            if (!isTrustedBridgeCaller()) {
+                dispatchBleEvent("{\"type\":\"error\",\"errorCode\":\"UNTRUSTED_ORIGIN\",\"message\":\"Untrusted origin\"}");
+                return;
+            }
+            runOnUiThread(() -> {
+                if (bleManager != null) {
+                    bleManager.startScan(unfilteredFallback, timeoutMs);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void bleStopScan() {
+            if (!isTrustedBridgeCaller()) return;
+            runOnUiThread(() -> {
+                if (bleManager != null) {
+                    bleManager.stopScan();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void bleConnect(String deviceAddress) {
+            if (!isTrustedBridgeCaller()) {
+                dispatchBleEvent("{\"type\":\"error\",\"errorCode\":\"UNTRUSTED_ORIGIN\",\"message\":\"Untrusted origin\"}");
+                return;
+            }
+            runOnUiThread(() -> {
+                if (bleManager != null) {
+                    bleManager.connect(deviceAddress);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void bleStopNotifications() {
+            if (!isTrustedBridgeCaller()) return;
+            runOnUiThread(() -> {
+                if (bleManager != null) {
+                    bleManager.stopNotifications();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void bleDisconnect() {
+            if (!isTrustedBridgeCaller()) return;
+            runOnUiThread(() -> {
+                if (bleManager != null) {
+                    bleManager.disconnect();
+                }
+            });
+        }
+    }
+
+    private void dispatchBleEvent(String eventJson) {
+        if (webView == null || !isTrustedBridgeCaller()) return;
+        runOnUiThread(() -> {
+            if (webView == null) return;
+            try {
+                String safeJson = (eventJson != null && !eventJson.trim().isEmpty())
+                    ? eventJson
+                    : "{\"type\":\"error\",\"errorCode\":\"EMPTY_EVENT\"}";
+                String js = "(function(){try{window.dispatchEvent(new CustomEvent('saitama:ble-event',{detail:"
+                    + safeJson
+                    + "}));}catch(e){}})();";
+                webView.evaluateJavascript(js, null);
+            } catch (Throwable ignored) {
+                // Safe no-op if WebView detached
+            }
+        });
+    }
+
+    private void dispatchHcAsyncResponse(String requestId, String resultJson) {
+        if (webView == null || !isTrustedBridgeCaller()) return;
+        runOnUiThread(() -> {
+            if (webView == null) return;
+            try {
+                String quotedId = org.json.JSONObject.quote(requestId != null ? requestId : "");
+                String safeJson = (resultJson != null && !resultJson.trim().isEmpty())
+                    ? resultJson
+                    : "{\"ok\":false,\"errorCode\":\"EMPTY_RESPONSE\"}";
+                String js = "(function(){try{window.dispatchEvent(new CustomEvent('saitama:hc-response',{detail:{"
+                    + "requestId:" + quotedId + ","
+                    + "payload:" + safeJson
+                    + "}}));}catch(e){}})();";
+                webView.evaluateJavascript(js, null);
+            } catch (Throwable ignored) {
+                // Safe no-op if WebView detached
+            }
+        });
     }
 }

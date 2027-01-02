@@ -22,10 +22,15 @@ import {
 } from '../../i18n/translations';
 import { TempoMetronome } from '../../audio/tempoMetronome';
 import { getProgressiveOverloadAdvice } from '../../domain/gymScience';
+import {
+  buildWorkoutHeartRateMetadata,
+  type WorkoutHeartRateMetadata,
+} from '../../services/wearable';
 import { CameraCoachPanel } from '../components/CameraCoachPanel';
 import { renderMuscleAnatomySvg } from '../components/MuscleAnatomySvg';
 import type { AppContext } from '../context';
 import { escapeHtml, registerBackHandler, setBodyScrollLocked } from '../utils/html';
+import { computeHeartRateZone, renderRealLiveHrGraphSvg } from '../components/LiveHeartRateUiHelpers';
 
 interface ProgramCustomization {
   steps: StructuredStep[];
@@ -104,6 +109,10 @@ export class ProgramDetailController {
   private cleanupEsc: (() => void) | null = null;
   private metronome = new TempoMetronome();
   private selectedRpe = 8;
+  private hrMonitorExpanded = false;
+  private hrUnsub: (() => void) | null = null;
+  private lastHrUiUpdateMs = 0;
+  private lastSessionHrMeta: WorkoutHeartRateMetadata = {};
 
   isWorkoutActive(): boolean {
     return this.viewMode === 'playing' || this.viewMode === 'rest';
@@ -113,6 +122,10 @@ export class ProgramDetailController {
     this.cameraPanel?.dispose();
     this.cameraPanel = null;
     this.metronome.stop();
+    if (this.hrUnsub) {
+      this.hrUnsub();
+      this.hrUnsub = null;
+    }
     if (this.modalRaf !== null) {
       cancelAnimationFrame(this.modalRaf);
       this.modalRaf = null;
@@ -140,6 +153,8 @@ export class ProgramDetailController {
     this.totalCameraValid = 0;
     this.totalCameraRejected = 0;
     this.completedCount = 0;
+    this.hrMonitorExpanded = false;
+    this.lastSessionHrMeta = {};
   }
 
   private ensureProgramLoaded(program: WorkoutProgram): void {
@@ -933,6 +948,20 @@ export class ProgramDetailController {
     const isId = lang === 'id';
     const mode = this.effectiveMode(step);
     const val = step.targetValue;
+    const hrSnapInit = ctx.wearable.liveHeartRate.getSnapshot();
+    const hrActiveInit = hrSnapInit.isLiveIndicatorVisible && hrSnapInit.currentBpm !== null;
+    const showHrPanel = this.hrMonitorExpanded || hrActiveInit;
+    const hrZoneInit = hrActiveInit
+      ? computeHeartRateZone(hrSnapInit.currentBpm, ctx.profile.ageYears, isId)
+      : null;
+    const hrConnTextInit = hrActiveInit
+      ? `${hrSnapInit.deviceName || 'BLE HR'} • LIVE`
+      : hrSnapInit.signalFreshness === 'signal_lost'
+        ? isId ? 'Sinyal perangkat terputus' : 'Signal lost'
+        : hrSnapInit.signalFreshness === 'waiting_for_data'
+          ? isId ? 'Menunggu data' : 'Waiting'
+          : isId ? 'Belum aktif' : 'Not active';
+
     const header = `
       <div class="panel stack-sm">
         <div class="row-between">
@@ -942,16 +971,102 @@ export class ProgramDetailController {
           </div>
           <button id="btn-quit-player" class="btn btn-sm btn-pill">${t('exit')}</button>
         </div>
-        <div class="row-between">
+        <div class="row-between" style="gap:8px;flex-wrap:wrap">
           <button id="btn-tempo-toggle" class="btn btn-sm btn-pill">Tempo 3-1-1: ${isId ? 'Mati' : 'Off'}</button>
+          <button id="btn-workout-hr-toggle" class="btn btn-sm btn-pill ${showHrPanel ? 'btn-active' : ''}" type="button">
+            ${showHrPanel ? (isId ? 'Monitor HR: Aktif' : 'HR Monitor: On') : isId ? 'Aktifkan Monitor HR' : 'Enable HR Monitor'}
+          </button>
           <span id="tempo-phase-pill" class="small muted tabular">${isId ? 'Ritme kontrol otot' : 'Controlled tempo'}</span>
         </div>
+        ${
+          showHrPanel
+            ? `
+              <div id="wk-hr-card" class="panel-alt stack-sm">
+                <div class="row-between" style="gap:8px;flex-wrap:wrap">
+                  <strong class="small">${isId ? 'Monitor Detak Jantung (BLE)' : 'Heart Rate Monitor (BLE)'}</strong>
+                  <span id="wk-hr-conn" class="fm-chip-cyan ${hrActiveInit ? 'cd-is-live' : ''}">${escapeHtml(hrConnTextInit)}</span>
+                </div>
+                <div class="cd-status-grid">
+                  <div class="cd-stat-box">
+                    <span class="small muted">${isId ? 'Saat Ini' : 'Current'}</span>
+                    <strong id="wk-hr-cur" class="tabular">${hrActiveInit ? `${hrSnapInit.currentBpm} BPM` : '-- BPM'}</strong>
+                  </div>
+                  <div class="cd-stat-box">
+                    <span class="small muted">${isId ? 'Rata-rata / Maks' : 'Avg / Max'}</span>
+                    <strong id="wk-hr-avgmax" class="tabular">${hrSnapInit.averageBpm !== null ? hrSnapInit.averageBpm : '--'} / ${hrSnapInit.maxBpm !== null ? hrSnapInit.maxBpm : '--'} BPM</strong>
+                  </div>
+                  <div class="cd-stat-box">
+                    <span class="small muted">${isId ? 'Zona HR' : 'HR Zone'}</span>
+                    <strong id="wk-hr-zone">${escapeHtml(hrZoneInit ? hrZoneInit.label : '—')}</strong>
+                  </div>
+                  <div class="cd-stat-box">
+                    <span class="small muted">${isId ? 'Durasi Sesi' : 'Workout Duration'}</span>
+                    <strong id="wk-hr-dur" class="tabular">${formatDuration(Math.max(0, Math.round((Date.now() - this.startedAtMs) / 1000)))}</strong>
+                  </div>
+                </div>
+                <div id="wk-hr-graph">${renderRealLiveHrGraphSvg(hrSnapInit.chartData, isId)}</div>
+                <div class="cd-action-wrap">
+                  <button id="btn-wk-hr-devices" type="button" class="btn btn-sm btn-pill">
+                    ${isId ? 'Hubungkan / Kelola Sensor BLE' : 'Connect / Manage BLE Sensor'}
+                  </button>
+                </div>
+              </div>
+            `
+            : ''
+        }
       </div>
     `;
 
     const camId = resolveCameraExerciseId(step);
     const totalSets = step.sets ?? (step.section === 'Training' && mode === 'reps' ? 3 : 1);
     container.innerHTML = `<div class="stack">${header}<div id="player-cam-host"></div></div>`;
+
+    container.querySelector('#btn-workout-hr-toggle')?.addEventListener('click', () => {
+      this.hrMonitorExpanded = !showHrPanel;
+      this.renderPlayer(container, program, dayNum, ctx);
+    });
+    container.querySelector('#btn-wk-hr-devices')?.addEventListener('click', () => {
+      ctx.navigate('devices');
+    });
+
+    if (this.hrUnsub) {
+      this.hrUnsub();
+      this.hrUnsub = null;
+    }
+    if (showHrPanel) {
+      const updateWorkoutHrDom = (force = false) => {
+        const now = Date.now();
+        if (!force && now - this.lastHrUiUpdateMs < 500) return;
+        this.lastHrUiUpdateMs = now;
+        const snap = ctx.wearable.liveHeartRate.getSnapshot();
+        const isLive = snap.isLiveIndicatorVisible && snap.currentBpm !== null;
+        const zone = isLive ? computeHeartRateZone(snap.currentBpm, ctx.profile.ageYears, isId) : null;
+        const curEl = container.querySelector('#wk-hr-cur');
+        const avgMaxEl = container.querySelector('#wk-hr-avgmax');
+        const zoneEl = container.querySelector('#wk-hr-zone');
+        const durEl = container.querySelector('#wk-hr-dur');
+        const connEl = container.querySelector('#wk-hr-conn');
+        const graphEl = container.querySelector('#wk-hr-graph');
+        if (curEl) curEl.textContent = isLive ? `${snap.currentBpm} BPM` : '-- BPM';
+        if (avgMaxEl) {
+          avgMaxEl.textContent = `${snap.averageBpm !== null ? snap.averageBpm : '--'} / ${snap.maxBpm !== null ? snap.maxBpm : '--'} BPM`;
+        }
+        if (zoneEl) zoneEl.textContent = zone ? zone.label : '—';
+        if (durEl) durEl.textContent = formatDuration(Math.max(0, Math.round((now - this.startedAtMs) / 1000)));
+        if (connEl) {
+          connEl.textContent = isLive
+            ? `${snap.deviceName || 'BLE HR'} • LIVE`
+            : snap.signalFreshness === 'signal_lost'
+              ? isId ? 'Sinyal perangkat terputus' : 'Signal lost'
+              : snap.signalFreshness === 'waiting_for_data'
+                ? isId ? 'Menunggu data' : 'Waiting'
+                : isId ? 'Belum aktif' : 'Not active';
+          connEl.classList.toggle('cd-is-live', isLive);
+        }
+        if (graphEl) graphEl.innerHTML = renderRealLiveHrGraphSvg(snap.chartData, isId);
+      };
+      this.hrUnsub = ctx.wearable.liveHeartRate.subscribe(() => updateWorkoutHrDom(false));
+    }
 
     const tempoBtn = container.querySelector<HTMLButtonElement>('#btn-tempo-toggle');
     const tempoPhaseEl = container.querySelector<HTMLElement>('#tempo-phase-pill');
@@ -1002,6 +1117,8 @@ export class ProgramDetailController {
       voiceCoach: ctx.voiceCoach,
       debugDefault: ctx.profile.debugOverlayDefault,
       guideDefault: ctx.profile.targetGuideDefault,
+      wearable: ctx.wearable,
+      userAgeYears: ctx.profile.ageYears,
       onCompleteSet: (res) => {
         this.metronome.stop();
         this.totalCameraValid += res.validReps;
@@ -1032,6 +1149,8 @@ export class ProgramDetailController {
         Math.max(0.3, this.completedCount / Math.max(1, this.steps.length)),
     );
 
+    this.lastSessionHrMeta = buildWorkoutHeartRateMetadata(ctx.wearable);
+
     const historyEntry: WorkoutHistoryEntry = {
       id: `wk_${Date.now()}`,
       dateISO: ctx.todayISO,
@@ -1045,8 +1164,16 @@ export class ProgramDetailController {
       cameraValidReps: this.totalCameraValid,
       cameraRejectedReps: this.totalCameraRejected,
       createdAtISO: new Date().toISOString(),
+      ...this.lastSessionHrMeta,
     };
     await ctx.store.saveHistory(historyEntry);
+
+    // Polite post-workout Health Connect refresh ONLY if already authorized by the user
+    const hcAvail = ctx.wearable.healthConnect.checkAvailability();
+    if (hcAvail.authorizationState === 'authorized' || hcAvail.authorizationState === 'partial') {
+      const uid = ctx.syncClient.getStatus().user?.id ?? 'local_user';
+      void ctx.wearable.healthSync.onWorkoutCompleted(uid);
+    }
 
     const nextProfile = structuredClone(ctx.profile);
     if (program.isChallenge) {
@@ -1091,6 +1218,28 @@ export class ProgramDetailController {
     const lang = getLang();
     const isId = lang === 'id';
     const advice = getProgressiveOverloadAdvice(this.selectedRpe, ctx.profile.dumbbellIncrementKg, lang);
+    const hrMeta = this.lastSessionHrMeta;
+    const hrSummaryHtml =
+      hrMeta.heartRateAverage !== undefined
+        ? `
+          <div class="panel-alt stack-sm">
+            <div class="row-between">
+              <strong class="small">${isId ? 'Ringkasan Detak Jantung Sesi' : 'Session Heart Rate Summary'}</strong>
+              <span class="small muted">${escapeHtml(hrMeta.heartRateSource ?? 'BLE HR')}</span>
+            </div>
+            <div class="cd-status-grid">
+              <div class="cd-stat-box">
+                <span class="small muted">${isId ? 'Rata-rata BPM' : 'Average BPM'}</span>
+                <strong class="tabular">${hrMeta.heartRateAverage} BPM</strong>
+              </div>
+              <div class="cd-stat-box">
+                <span class="small muted">${isId ? 'Maks / Min BPM' : 'Max / Min BPM'}</span>
+                <strong class="tabular">${hrMeta.heartRateMaximum ?? '--'} / ${hrMeta.heartRateMinimum ?? '--'} BPM</strong>
+              </div>
+            </div>
+          </div>
+        `
+        : '';
     const challengeFooter = program.isChallenge
       ? dayNum >= program.daysTotal
         ? `<p class="small muted">${isId ? 'Luar biasa! Seluruh tantangan 28 hari telah tuntas.' : 'Awesome! Full 28-day challenge completed.'}</p>`
@@ -1114,6 +1263,8 @@ export class ProgramDetailController {
             <span class="metric-value tabular">${this.totalCameraValid} / ${this.totalCameraRejected}</span>
           </div>
         </div>
+
+        ${hrSummaryHtml}
 
         <div class="panel-alt stack-sm">
           <div class="row-between">

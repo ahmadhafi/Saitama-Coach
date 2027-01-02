@@ -10,6 +10,7 @@ import type {
   WeightEntry,
   WorkoutHistoryEntry,
 } from '../domain/types';
+import type { WearableManager } from '../services/wearable';
 import type { CoachStore } from '../storage/db';
 import type { SyncClient } from '../storage/syncClient';
 
@@ -24,6 +25,7 @@ export type RouteId =
   | 'runs'
   | 'report'
   | 'settings'
+  | 'devices'
   | 'program'
   | 'builder';
 
@@ -31,6 +33,7 @@ export interface AppContext {
   store: CoachStore;
   syncClient: SyncClient;
   voiceCoach: VoiceCoach;
+  wearable: WearableManager;
   profile: UserProfile;
   todayISO: string;
   prescribedToday: PrescribedDay;

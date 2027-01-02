@@ -1,7 +1,6 @@
 import { computeProgressInsights, type WeeklyBarPoint } from '../../domain/analytics';
 import {
   computeAchievementBadges,
-  computeDailyReadiness,
   computeMuscleRecoveryMap,
 } from '../../domain/gymScience';
 import { computeNutritionTargets, summarizeDailyIntake } from '../../domain/nutrition';
@@ -10,6 +9,7 @@ import { addDaysISO, getMondayOfWeekISO } from '../../domain/schedule';
 import type { WeightEntry } from '../../domain/types';
 import { calculateBmi, WORKOUT_PROGRAMS } from '../../domain/workouts';
 import { getLang } from '../../i18n/translations';
+import { buildBiometricsWearableViewModel } from '../../services/wearable';
 import type { LeaderboardResponse } from '../../storage/syncClient';
 import {
   mountSpinlockCalculator,
@@ -19,129 +19,53 @@ import {
 import type { AppContext } from '../context';
 import { escapeHtml } from '../utils/html';
 import { icon, type IconName } from '../utils/icons';
+import {
+  computeHeartRateZone,
+  formatMeasurementAge,
+  renderRealLiveHrGraphSvg,
+} from '../components/LiveHeartRateUiHelpers';
 
-function renderBiometricsRadarSvg(
-  axes: Array<{ label: string; score: number }>,
+function formatHoursHM(hours: number | null): string {
+  if (hours === null || !Number.isFinite(hours) || hours <= 0) return '—';
+  const h = Math.floor(hours);
+  const m = Math.round((hours - h) * 60);
+  return `${h}h ${m}m`;
+}
+
+function renderRealSleepStagesHtml(
+  stages: {
+    deepMinutes: number;
+    lightMinutes: number;
+    remMinutes: number;
+    awakeMinutes: number;
+    actualSleepMinutes: number;
+  } | null,
+  isId: boolean,
 ): string {
-  // Exact Image 3 Left: 5-axis Cyan Pentagon Spider Chart with large bold % values under every label
-  const cx = 172;
-  const cy = 128;
-  const maxR = 68;
-  const count = axes.length;
-
-  const pointAt = (idx: number, radius: number) => {
-    const angle = -Math.PI / 2 + (idx * 2 * Math.PI) / count;
-    return {
-      x: cx + Math.cos(angle) * radius,
-      y: cy + Math.sin(angle) * radius,
-    };
-  };
-
-  const rings = [0.25, 0.5, 0.75, 1]
-    .map((ratio) => {
-      const pts = axes
-        .map((_, idx) => {
-          const p = pointAt(idx, maxR * ratio);
-          return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
-        })
-        .join(' ');
-      return `<polygon points="${pts}" class="fm-radar-grid" />`;
-    })
-    .join('');
-
-  const spokes = axes
-    .map((_, idx) => {
-      const p = pointAt(idx, maxR);
-      return `<line x1="${cx}" y1="${cy}" x2="${p.x.toFixed(1)}" y2="${p.y.toFixed(1)}" class="fm-radar-spoke" />`;
-    })
-    .join('');
-
-  const dataPts = axes.map((a, idx) => pointAt(idx, (Math.max(18, Math.min(100, a.score)) / 100) * maxR));
-  const dataPoly = dataPts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
-
-  const outerDots = axes
-    .map((_, idx) => {
-      const p = pointAt(idx, maxR + 5);
-      return `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="2.6" fill="#39FF14" />`;
-    })
-    .join('');
-
-  const labels = axes
-    .map((a, idx) => {
-      const p = pointAt(idx, maxR + 24);
-      const anchor =
-        Math.abs(p.x - cx) < 12 ? 'middle' : p.x > cx ? 'start' : 'end';
-      const yShift = idx === 0 ? -12 : idx === 2 || idx === 3 ? 6 : -3;
-      return `
-        <g>
-          <text x="${p.x.toFixed(1)}" y="${(p.y + yShift).toFixed(1)}" text-anchor="${anchor}" class="fm-radar-lbl">
-            ${escapeHtml(a.label)}
-          </text>
-          <text x="${p.x.toFixed(1)}" y="${(p.y + yShift + 15).toFixed(1)}" text-anchor="${anchor}" class="fm-radar-pct">
-            ${a.score}%
-          </text>
-        </g>
-      `;
-    })
-    .join('');
-
+  if (!stages || stages.actualSleepMinutes <= 0) {
+    return `<div class="small muted">${
+      isId
+        ? 'Tahapan tidur (Deep/Light/REM) belum tersedia dari Health Connect.'
+        : 'Sleep stages (Deep/Light/REM) not yet available from Health Connect.'
+    }</div>`;
+  }
+  const total = Math.max(1, stages.deepMinutes + stages.lightMinutes + stages.remMinutes + stages.awakeMinutes);
+  const pct = (m: number) => Math.max(0, Math.round((m / total) * 100));
   return `
-    <svg viewBox="0 0 344 256" class="fm-radar-svg" aria-label="Biometrics 5-axis radar chart">
-      <defs>
-        <radialGradient id="fmRadarGlow" cx="50%" cy="50%" r="55%">
-          <stop offset="0%" stop-color="#00E5FF" stop-opacity="0.46" />
-          <stop offset="100%" stop-color="#06B6D4" stop-opacity="0.18" />
-        </radialGradient>
-      </defs>
-      ${rings}
-      ${spokes}
-      <polygon points="${dataPoly}" fill="url(#fmRadarGlow)" stroke="#00E5FF" stroke-width="2" stroke-linejoin="round" />
-      ${outerDots}
-      ${labels}
-    </svg>
-  `;
-}
-
-function renderSleepStagesSvg(): string {
-  // Exact Image 3 Left: Sleep Phase Bar Graph (10 PM - 2 AM - 4 AM - 7 AM)
-  const bars = [
-    { x: 6, h: 14, c: '#38bdf8' },
-    { x: 18, h: 28, c: '#6366f1' },
-    { x: 30, h: 36, c: '#818cf8' },
-    { x: 42, h: 22, c: '#22d3ee' },
-    { x: 54, h: 42, c: '#6366f1' },
-    { x: 66, h: 34, c: '#38bdf8' },
-    { x: 78, h: 18, c: '#818cf8' },
-    { x: 90, h: 38, c: '#6366f1' },
-    { x: 102, h: 44, c: '#22d3ee' },
-    { x: 114, h: 32, c: '#818cf8' },
-    { x: 126, h: 26, c: '#38bdf8' },
-    { x: 138, h: 16, c: '#6366f1' },
-  ];
-  return `
-    <svg viewBox="0 0 156 68" class="fm-sleep-svg" aria-label="Sleep phase quality chart">
-      ${bars
-        .map(
-          (b) =>
-            `<rect x="${b.x}" y="${50 - b.h}" width="8" height="${b.h}" rx="3" fill="${b.c}" opacity="0.88" />`,
-        )
-        .join('')}
-      <text x="6" y="64" class="fm-sleep-tick">10 PM</text>
-      <text x="58" y="64" text-anchor="middle" class="fm-sleep-tick">2 AM</text>
-      <text x="100" y="64" text-anchor="middle" class="fm-sleep-tick">4 AM</text>
-      <text x="150" y="64" text-anchor="end" class="fm-sleep-tick">7 AM</text>
-    </svg>
-  `;
-}
-
-function renderMiniSparklineSvg(stroke = '#00E5FF', stroke2 = '#39FF14'): string {
-  return `
-    <svg viewBox="0 0 92 36" class="fm-mini-spark" aria-hidden="true">
-      <polyline fill="none" stroke="${stroke}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
-        points="2,24 12,18 22,22 34,11 46,20 58,9 70,17 80,12 90,15" />
-      <polyline fill="none" stroke="${stroke2}" stroke-width="1.3" stroke-linecap="round" opacity="0.72"
-        points="2,28 16,23 28,25 40,17 52,24 64,14 78,21 90,19" />
-    </svg>
+    <div class="stack-sm">
+      <div style="display:flex;height:10px;border-radius:999px;overflow:hidden;gap:2px;background:var(--surface-alt)">
+        <div style="width:${pct(stages.deepMinutes)}%;background:#6366f1" title="Deep"></div>
+        <div style="width:${pct(stages.remMinutes)}%;background:#00e5ff" title="REM"></div>
+        <div style="width:${pct(stages.lightMinutes)}%;background:#38bdf8" title="Light"></div>
+        <div style="width:${pct(stages.awakeMinutes)}%;background:#f59e0b" title="Awake"></div>
+      </div>
+      <div class="small muted tabular" style="display:flex;flex-wrap:wrap;gap:8px">
+        <span>Deep ${Math.round(stages.deepMinutes)}m</span>
+        <span>REM ${Math.round(stages.remMinutes)}m</span>
+        <span>Light ${Math.round(stages.lightMinutes)}m</span>
+        <span>${isId ? 'Terjaga' : 'Awake'} ${Math.round(stages.awakeMinutes)}m</span>
+      </div>
+    </div>
   `;
 }
 
@@ -408,15 +332,14 @@ export function renderInsightsView(
   let loadingBoard = false;
   let nudgeFeedback = '';
 
-  // Screen 6: Live Workout / Smartwatch Companion state
-  let hrBpm = 142;
-  let hrConnected = false;
-  let hrDeviceName = '';
+  // Screen 6: Live Workout / Smartwatch Companion (wired to real WearableManager BLE state — zero mock BPM)
   let hrStatusMsg = '';
-  let hrZoneMode: 'active' | 'rest' = 'active';
-  let companionSec = 12 * 60 + 36;
+  let showCompanionDisconnectConfirm = false;
+  let companionSec = 0;
   let companionRunning = false;
   let companionTimer: number | null = null;
+  let liveHrUnsub: (() => void) | null = null;
+  let liveAgeTimer: number | null = null;
 
   const stopCompanionTimer = () => {
     if (companionTimer !== null) {
@@ -425,22 +348,25 @@ export function renderInsightsView(
     }
   };
 
+  const stopLiveHrTracking = () => {
+    if (liveHrUnsub) {
+      liveHrUnsub();
+      liveHrUnsub = null;
+    }
+    if (liveAgeTimer !== null) {
+      window.clearInterval(liveAgeTimer);
+      liveAgeTimer = null;
+    }
+  };
+
   const onHashLeave = () => {
     if (!window.location.hash.startsWith('#/report') && !window.location.hash.startsWith('#/insights')) {
       stopCompanionTimer();
+      stopLiveHrTracking();
       window.removeEventListener('hashchange', onHashLeave);
     }
   };
   window.addEventListener('hashchange', onHashLeave);
-
-  const getHrZoneInfo = (bpm: number, isId: boolean) => {
-    const maxHr = Math.max(165, 220 - (ctx.profile.ageYears ?? 25));
-    const pct = Math.round((bpm / maxHr) * 100);
-    if (pct >= 85) return { zone: 'Zone 4–5', range: '85–100%', label: isId ? 'Puncak' : 'Peak', color: '#EF4444' };
-    if (pct >= 68) return { zone: 'Zone 3', range: '70–80%', label: isId ? 'Moderat' : 'Moderate', color: '#F59E0B' };
-    if (pct >= 55) return { zone: 'Zone 2', range: '60–70%', label: isId ? 'Bakar Lemak' : 'Fat Burn', color: '#39FF14' };
-    return { zone: 'Zone 1', range: '50–60%', label: isId ? 'Pemulihan' : 'Recovery', color: '#00E5FF' };
-  };
 
   const loadLeaderboard = async () => {
     const st = ctx.syncClient.getStatus();
@@ -489,35 +415,33 @@ export function renderInsightsView(
     const bmiInfo = calculateBmi(latestWeight, ctx.profile.heightCm);
     const bmiMarkerPct = Math.max(2, Math.min(98, ((bmiInfo.bmi - 15) / (40 - 15)) * 100));
 
-    // Biometrics 5-dimension scores (exact Screen 5 labels: Sleep, Recovery, Energy, HRV, Stress)
+    // Real Biometrics & Recovery data (Health Connect + user wellness logs; null when missing)
     const todayWellness = ctx.wellnessLogs[ctx.todayISO] ?? null;
-    const readiness = computeDailyReadiness(todayWellness, ctx.profile);
     const muscleMap = computeMuscleRecoveryMap(ctx.workoutHistory);
-    const avgMuscleRec = Math.round(
-      muscleMap.reduce((sum, m) => sum + m.recoveryPct, 0) / Math.max(1, muscleMap.length),
-    );
-    const sleepHrs = todayWellness?.sleepHours ?? 7.8;
-    const sleepScore = Math.max(40, Math.min(98, Math.round((sleepHrs / 8.5) * 96)));
+    const avgMuscleRec =
+      ctx.workoutHistory.length > 0
+        ? Math.round(
+            muscleMap.reduce((sum, m) => sum + m.recoveryPct, 0) / Math.max(1, muscleMap.length),
+          )
+        : null;
     const nutTargets = computeNutritionTargets(ctx.profile, latestWeight, totalWorkouts > 0);
     const intake = summarizeDailyIntake(todayWellness);
-    const energyScore = Math.max(52, Math.min(96, Math.round(readiness.score * 0.7 + 26)));
-    const hrvScore = Math.max(50, Math.min(96, Math.round(readiness.score * 0.85 + 8)));
-    const hrvMs = Math.round(52 + (hrvScore / 100) * 34);
-    const stressScore = Math.max(40, Math.min(95, 96 - ((todayWellness?.soreness ?? 2) * 10)));
-
-    const radarAxes = [
-      { label: isId ? 'Sleep' : 'Sleep', score: sleepScore },
-      { label: isId ? 'Recovery' : 'Recovery', score: avgMuscleRec },
-      { label: isId ? 'Energy' : 'Energy', score: energyScore },
-      { label: 'HRV', score: hrvScore },
-      { label: isId ? 'Stress' : 'Stress', score: stressScore },
-    ];
-
-    const sleepH = Math.floor(sleepHrs);
-    const sleepM = Math.round((sleepHrs - sleepH) * 60);
+    const userId = ctx.syncClient.getStatus().user?.id ?? 'local_user';
+    const recentSevenISOs = Array.from({ length: 7 }, (_, i) =>
+      addDaysISO(getMondayOfWeekISO(ctx.todayISO), i),
+    );
+    const bioModel = buildBiometricsWearableViewModel(
+      ctx.wearable,
+      userId,
+      todayWellness,
+      ctx.wellnessLogs,
+      ctx.profile,
+      recentSevenISOs,
+    );
+    const readiness = bioModel.internalReadiness;
     const readinessR = 32;
     const readinessCirc = 2 * Math.PI * readinessR;
-    const readinessOff = readinessCirc * (1 - readiness.score / 100);
+    const readinessOff = readiness ? readinessCirc * (1 - readiness.score / 100) : readinessCirc;
 
     // Top 3-mode switcher (Biometrics Screen 5 | Live Workout Screen 6 | Sunday Report)
     const topNavHtml = `
@@ -535,14 +459,62 @@ export function renderInsightsView(
     `;
 
     // =========================================================================
-    // SCREEN 6: LIVE WORKOUT / SMARTWATCH COMPANION (Exact Image 3 Right Phone)
+    // SCREEN 6: LIVE WORKOUT / SMARTWATCH COMPANION (Real BLE Telemetry Only)
     // =========================================================================
     if (subTab === 'companion') {
-      const hrZone = getHrZoneInfo(hrBpm, isId);
-      const activeBurnKcal = Math.max(312, totalKcal > 0 ? totalKcal : 312);
+      const liveSnap = ctx.wearable.liveHeartRate.getSnapshot();
+      const isLive = liveSnap.connectionStatus === 'live' && liveSnap.currentBpm !== null;
+      const isLost =
+        liveSnap.connectionStatus === 'connection_lost' ||
+        liveSnap.connectionStatus === 'reconnecting';
+      const isWaiting =
+        liveSnap.connectionStatus === 'connected' ||
+        liveSnap.connectionStatus === 'waiting_for_data' ||
+        liveSnap.connectionStatus === 'connecting';
+      const isActiveLink = isLive || isWaiting || isLost;
+
+      const hrZone = computeHeartRateZone(liveSnap.currentBpm, ctx.profile.ageYears, isId);
+      const bpmDisplay = liveSnap.currentBpm !== null ? String(liveSnap.currentBpm) : '--';
+      const avgDisplay = liveSnap.averageBpm !== null ? `${liveSnap.averageBpm}` : '--';
+      const maxDisplay = liveSnap.maxBpm !== null ? `${liveSnap.maxBpm}` : '--';
+      const ageText = formatMeasurementAge(liveSnap.lastReceivedAtMs, Date.now(), isId);
+      const deviceLabel =
+        liveSnap.deviceName || (isId ? 'Belum ada perangkat' : 'No device connected');
+
+      const pillLabel = isLive
+        ? 'LIVE'
+        : isLost
+          ? isId
+            ? 'Sinyal terputus'
+            : 'Signal lost'
+          : isWaiting
+            ? isId
+              ? 'Menunggu data'
+              : 'Waiting'
+            : isId
+              ? 'Belum terhubung'
+              : 'Not connected';
+
+      const statusBannerText = isLive
+        ? `${deviceLabel} • ${isId ? 'Data aktif' : 'Live stream active'}`
+        : isLost
+          ? isId
+            ? 'Sinyal perangkat terputus.'
+            : 'Device signal lost.'
+          : isWaiting
+            ? isId
+              ? 'Menunggu data detak jantung.'
+              : 'Waiting for heart rate data.'
+            : isId
+              ? 'Menunggu data detak jantung. Hubungkan smartwatch BLE melalui Perangkat Terhubung.'
+              : 'Waiting for heart rate data. Connect a BLE smartwatch in Connected Devices.';
+
       const mm = String(Math.floor(companionSec / 60)).padStart(2, '0');
       const ss = String(companionSec % 60).padStart(2, '0');
       const activeChallenge = WORKOUT_PROGRAMS.find((p) => p.isChallenge) ?? WORKOUT_PROGRAMS[0]!;
+      const ringDash = isLive && liveSnap.currentBpm !== null
+        ? `${Math.min(340, Math.max(40, Math.round((liveSnap.currentBpm / 200) * 340)))} 340`
+        : '0 340';
 
       container.innerHTML = `
         <div class="stack">
@@ -550,14 +522,20 @@ export function renderInsightsView(
 
           <!-- Screen 6 Header -->
           <div class="fm-s1-topbar">
-            <h1 class="fm-s1-title" style="margin:0">Live Workout</h1>
-            <span class="fm-conn-pill"><span class="fm-live-dot"></span>${hrConnected ? escapeHtml(hrDeviceName || 'BLE HR') : 'Connected'}</span>
+            <div style="min-width:0">
+              <h1 class="fm-s1-title" style="margin:0">${isId ? 'Detak Jantung Langsung' : 'Live Heart Rate'}</h1>
+              <div class="small muted" style="overflow-wrap:anywhere">${escapeHtml(deviceLabel)}</div>
+            </div>
+            <span class="fm-conn-pill ${isLive ? 'cd-is-live' : ''}">
+              ${isLive ? '<span class="fm-live-dot"></span>' : ''}
+              <span>${escapeHtml(pillLabel)}</span>
+            </span>
           </div>
 
-          <!-- 1. Primary Multi-Color HR Zone Dial + Zone 3 & Active Burn Rate Card (Exact Image 3 Right) -->
+          <!-- 1. Primary Real HR Dial + Zone / Avg / Max Stats -->
           <div class="fm-glass-card fm-s6-hero">
             <div class="fm-s6-ring-wrap">
-              <svg viewBox="0 0 140 140" class="fm-s6-ring-svg" aria-label="${hrBpm} bpm">
+              <svg viewBox="0 0 140 140" class="fm-s6-ring-svg" aria-label="${bpmDisplay} BPM">
                 <defs>
                   <linearGradient id="fmS6Ring" x1="0%" y1="0%" x2="100%" y2="100%">
                     <stop offset="0%" stop-color="#FF6B35" />
@@ -568,93 +546,145 @@ export function renderInsightsView(
                 </defs>
                 <circle cx="70" cy="70" r="54" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="11" />
                 <circle cx="70" cy="70" r="54" fill="none" stroke="url(#fmS6Ring)" stroke-width="11"
-                  stroke-linecap="round" transform="rotate(-120 70 70)" stroke-dasharray="285 340" />
+                  stroke-linecap="round" transform="rotate(-120 70 70)" stroke-dasharray="${ringDash}" />
               </svg>
               <div class="fm-s6-ring-center">
                 <span class="fm-heart-red">${icon('heart', 17)}</span>
-                <div class="fm-s6-bpm tabular">${hrBpm}</div>
-                <div class="fm-s6-bpm-unit">bpm</div>
+                <div class="fm-s6-bpm tabular">${escapeHtml(bpmDisplay)}</div>
+                <div class="fm-s6-bpm-unit">BPM</div>
               </div>
             </div>
 
             <div class="fm-s6-right-stats">
               <div class="fm-s6-stat-item">
                 <span class="fm-s6-ico-amber">${icon('heart', 17)}</span>
-                <div>
-                  <div class="fm-s6-stat-title">${hrZone.zone}</div>
-                  <div class="small muted tabular">${hrZone.range}</div>
+                <div style="min-width:0">
+                  <div class="fm-s6-stat-title">${escapeHtml(hrZone ? hrZone.label : '—')}</div>
+                  <div class="small muted tabular">${escapeHtml(hrZone ? hrZone.range : (isId ? 'Zona belum tersedia' : 'Zone unavailable'))}</div>
                 </div>
               </div>
               <hr class="divider" style="margin:2px 0" />
               <div class="fm-s6-stat-item">
                 <span class="fm-s6-ico-amber">${icon('flame', 17)}</span>
                 <div>
-                  <div class="fm-s6-stat-title tabular">${activeBurnKcal}</div>
-                  <div class="small muted">kcal</div>
+                  <div class="fm-s6-stat-title tabular">${totalKcal}</div>
+                  <div class="small muted">${isId ? 'kcal tercatat' : 'logged kcal'}</div>
                 </div>
               </div>
             </div>
           </div>
 
-          <!-- 2. 2-Column Rep Cadence & Time Elapsed Cards (Exact Image 3 Right) -->
-          <div class="grid-2">
-            <div class="fm-glass-card fm-s6-mini">
-              <div class="small muted" style="font-weight:600">Rep Cadence</div>
-              <div class="fm-s6-mini-row">
-                <span style="color:#00E5FF">${icon('activity', 20)}</span>
-                <div>
-                  <div class="fm-s6-mini-val tabular">2.4</div>
-                  <div class="small muted">reps/sec</div>
+          <div class="small muted" style="padding:0 4px">${escapeHtml(statusBannerText)}</div>
+
+          <!-- 2. Real Live Line Graph (Zero fake curves) -->
+          <div class="fm-glass-card stack-sm" style="padding:14px">
+            <div class="row-between">
+              <span class="small muted" style="font-weight:700">${isId ? 'Grafik Detak Jantung Langsung' : 'Live Heart Rate Graph'}</span>
+              <span id="fm-s6-age" class="small muted tabular">${escapeHtml(ageText)}</span>
+            </div>
+            ${renderRealLiveHrGraphSvg(liveSnap.chartData, isId)}
+            <div class="cd-status-grid">
+              <div class="cd-stat-box">
+                <div class="small muted">${isId ? 'Rata-rata' : 'Average'}</div>
+                <div class="tabular" style="font-weight:800;font-size:18px">${avgDisplay} <span class="small muted">BPM</span></div>
+              </div>
+              <div class="cd-stat-box">
+                <div class="small muted">${isId ? 'Maksimum' : 'Maximum'}</div>
+                <div class="tabular" style="font-weight:800;font-size:18px">${maxDisplay} <span class="small muted">BPM</span></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3. Session Timer Card -->
+          <div class="fm-glass-card fm-s6-mini">
+            <div class="row-between" style="gap:10px;flex-wrap:wrap">
+              <div>
+                <div class="small muted" style="font-weight:600">${isId ? 'Durasi Sesi' : 'Session Timer'}</div>
+                <div class="fm-s6-mini-row" style="margin-top:4px">
+                  <span style="color:#818cf8">${icon('clock', 18)}</span>
+                  <div class="fm-s6-mini-val tabular" id="fm-s6-timer-1">${mm}:${ss}</div>
                 </div>
               </div>
-              ${renderMiniSparklineSvg('#39FF14', '#00E5FF')}
-            </div>
-
-            <div class="fm-glass-card fm-s6-mini">
-              <div class="small muted" style="font-weight:600">Time Elapsed</div>
-              <div class="fm-s6-mini-row" style="margin-top:8px">
-                <span style="color:#818cf8">${icon('clock', 20)}</span>
-                <div class="fm-s6-mini-val tabular" id="fm-s6-timer-1">${mm}:${ss}</div>
-              </div>
-              <button id="btn-toggle-s6-timer" class="btn btn-sm btn-pill" type="button" style="margin-top:8px;width:100%">
+              <button id="btn-toggle-s6-timer" class="btn btn-sm btn-pill cd-touch-btn" type="button">
                 ${companionRunning ? icon('pause', 12) : icon('play', 12)}
                 <span>${companionRunning ? (isId ? 'Jeda' : 'Pause') : (isId ? 'Mulai Timer' : 'Start Timer')}</span>
               </button>
             </div>
           </div>
 
-          <!-- 3. Session Pace & Rhythm Waveform Card -->
-          <div class="fm-glass-card fm-s6-wave-card">
-            <div>
-              <div class="small muted" style="font-weight:600">${isId ? 'Ritme Sesi' : 'Session Rhythm'}</div>
-              <div class="fm-s6-mini-row" style="margin-top:4px">
-                <span style="color:#39FF14">${icon('activity', 18)}</span>
-                <div class="fm-s6-mini-val tabular" id="fm-s6-timer-2">${mm}:${ss}</div>
-              </div>
-            </div>
-            <div style="width:140px">${renderMiniSparklineSvg('#00E5FF', '#39FF14')}</div>
-          </div>
-
-          <!-- 4. Primary Bright Electric Lime CTA (Exact Image 3 Right Bottom) -->
-          <button id="btn-s6-view-workout" class="fm-s6-cta" type="button">
-            <span>${isId ? 'View Full Workout' : 'View Full Workout'}</span>
-            ${icon('arrowRight', 18)}
-          </button>
-
-          <!-- BLE Sensor Pairing & Zone Simulation Controls -->
+          <!-- 4. Real BLE Controls (Reconnect / Disconnect with Confirm / Manage Connected Devices) -->
           <div class="fm-glass-card stack-sm" style="padding:14px">
-            <div class="row" style="gap:8px">
-              <button id="btn-ble-hr" class="btn btn-primary btn-sm btn-pill" type="button" style="flex:1">
-                ${icon('heartPulse', 14)} <span>${hrConnected ? (isId ? 'Putus Sensor BLE' : 'Disconnect BLE') : (isId ? 'Pair Smartwatch / HR' : 'Pair HR Sensor')}</span>
+            <div class="cd-action-wrap">
+              <button id="btn-s6-manage-devices" class="btn btn-primary btn-sm btn-pill cd-touch-btn" type="button">
+                ${icon('heartPulse', 14)}
+                <span>${isId ? 'Kelola Perangkat Terhubung' : 'Manage Connected Devices'}</span>
               </button>
-              <button id="btn-hr-sim" class="btn btn-sm btn-pill" type="button">
-                ${hrZoneMode === 'active' ? (isId ? 'Mode Istirahat' : 'Rest HR') : (isId ? 'Mode Latihan' : 'Workout HR')}
-              </button>
+              ${
+                isLost
+                  ? `<button id="btn-s6-reconnect" class="btn btn-sm btn-pill cd-touch-btn" type="button">${isId ? 'Hubungkan Ulang' : 'Reconnect'}</button>`
+                  : ''
+              }
+              ${
+                isActiveLink
+                  ? `<button id="btn-s6-disconnect" class="btn btn-sm btn-pill cd-touch-btn" type="button">${isId ? 'Putuskan' : 'Disconnect'}</button>`
+                  : ''
+              }
             </div>
             ${hrStatusMsg ? `<div class="small muted">${escapeHtml(hrStatusMsg)}</div>` : ''}
           </div>
+
+          <!-- 5. Primary Workout CTA -->
+          <button id="btn-s6-view-workout" class="fm-s6-cta" type="button">
+            <span>${isId ? 'Lihat Latihan Penuh' : 'View Full Workout'}</span>
+            ${icon('arrowRight', 18)}
+          </button>
+
+          ${
+            showCompanionDisconnectConfirm
+              ? `
+                <div class="cd-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="s6-disc-title">
+                  <div class="panel cd-modal-card stack-sm">
+                    <h3 id="s6-disc-title" style="margin:0">${isId ? 'Putuskan sensor detak jantung?' : 'Disconnect heart rate sensor?'}</h3>
+                    <p class="small muted" style="margin:0">${
+                      isId
+                        ? 'Pemantauan detak jantung langsung akan dihentikan dan aplikasi tidak akan menyambungkan ulang secara otomatis.'
+                        : 'Live heart rate monitoring will stop and the app will not auto-reconnect.'
+                    }</p>
+                    <div class="cd-action-wrap">
+                      <button id="btn-s6-disc-cancel" class="btn btn-sm cd-touch-btn" type="button">${isId ? 'Batal' : 'Cancel'}</button>
+                      <button id="btn-s6-disc-confirm" class="btn btn-primary btn-sm cd-touch-btn" type="button">${isId ? 'Ya, Putuskan' : 'Yes, Disconnect'}</button>
+                    </div>
+                  </div>
+                </div>
+              `
+              : ''
+          }
         </div>
       `;
+
+      // Subscribe cleanly to real live heart rate updates (deduplicated)
+      if (!liveHrUnsub) {
+        liveHrUnsub = ctx.wearable.liveHeartRate.subscribe(() => {
+          if (subTab === 'companion' && container.isConnected) {
+            paint();
+          } else {
+            stopLiveHrTracking();
+          }
+        });
+      }
+      if (liveAgeTimer === null) {
+        liveAgeTimer = window.setInterval(() => {
+          if (subTab !== 'companion' || !container.isConnected) {
+            stopLiveHrTracking();
+            return;
+          }
+          const ageEl = container.querySelector('#fm-s6-age');
+          if (ageEl) {
+            const snapNow = ctx.wearable.liveHeartRate.getSnapshot();
+            ageEl.textContent = formatMeasurementAge(snapNow.lastReceivedAtMs, Date.now(), isId);
+          }
+        }, 1000);
+      }
 
       bindCommon();
       container.querySelector('#btn-s6-view-workout')?.addEventListener('click', () => {
@@ -669,9 +699,7 @@ export function renderInsightsView(
             const mStr = String(Math.floor(companionSec / 60)).padStart(2, '0');
             const sStr = String(companionSec % 60).padStart(2, '0');
             const t1 = container.querySelector('#fm-s6-timer-1');
-            const t2 = container.querySelector('#fm-s6-timer-2');
             if (t1) t1.textContent = `${mStr}:${sStr}`;
-            if (t2) t2.textContent = `${mStr}:${sStr}`;
           }, 1000);
         } else {
           stopCompanionTimer();
@@ -785,31 +813,61 @@ export function renderInsightsView(
     const weekPillDays = isId
       ? ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min']
       : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-    const weekPillHeights = [78, 72, 68, 74, 80, 86, 82];
+    const bioConnLabel = isId ? bioModel.connectionLabelId : bioModel.connectionLabelEn;
 
     container.innerHTML = `
       <div class="stack">
         ${topNavHtml}
 
-        <!-- Exact Screen 5 Header: Biometrics & Recovery + Connected -->
+        <!-- Screen 5 Header: Biometrics & Recovery + Honest Wearable Status -->
         <div class="fm-s1-topbar">
           <h1 class="fm-s1-title" style="margin:0">Biometrics &amp; Recovery</h1>
-          <span class="fm-conn-pill"><span class="fm-live-dot"></span>Connected</span>
+          <button id="btn-bio-devices" type="button" class="fm-conn-pill ${bioModel.isDeviceConnected ? 'cd-is-live' : ''}" style="cursor:pointer">
+            ${bioModel.isDeviceConnected ? '<span class="fm-live-dot"></span>' : ''}
+            <span>${escapeHtml(bioConnLabel)}</span>
+          </button>
         </div>
 
-        <!-- Exact Screen 5 Segmented Tabs: Readiness | Sleep | HRV -->
+        <!-- Segmented Tabs: Readiness | Sleep | HRV -->
         <div class="fm-bio-seg-bar">
           <button class="fm-bio-seg ${bioTab === 'readiness' ? 'is-active' : ''}" type="button" data-bio-tab="readiness">Readiness</button>
           <button class="fm-bio-seg ${bioTab === 'sleep' ? 'is-active' : ''}" type="button" data-bio-tab="sleep">Sleep</button>
-          <button class="fm-bio-seg ${bioTab === 'hrv' ? 'is-active' : ''}" type="button" data-bio-tab="hrv">HRV</button>
+          <button class="fm-bio-seg ${bioTab === 'hrv' ? 'is-active' : ''}" type="button" data-bio-tab="hrv">HRV &amp; SpO2</button>
         </div>
 
-        <!-- 1. 5-Axis Glowing Cyan Spider/Radar Chart with % Under Each Axis (Exact Image 3 Left) -->
-        <div class="fm-glass-card fm-radar-wrap" style="padding:10px 6px">
-          ${renderBiometricsRadarSvg(radarAxes)}
+        <!-- 1. Real Wearable Biometrics Grid (HR History, Resting HR, HRV, SpO2) -->
+        <div class="fm-glass-card stack-sm" style="padding:14px">
+          <div class="row-between" style="gap:8px;flex-wrap:wrap">
+            <strong class="small">${isId ? 'Metrik Biometrik Nyata (Health Connect)' : 'Real Wearable Biometrics (Health Connect)'}</strong>
+            <span class="small muted tabular">${bioModel.lastSyncAtISO ? `${isId ? 'Sinkron' : 'Synced'} ${escapeHtml(bioModel.lastSyncAtISO.slice(11, 16))}` : isId ? 'Belum disinkronkan' : 'Not synced'}</span>
+          </div>
+          <div class="cd-status-grid">
+            <div class="cd-stat-box">
+              <span class="small muted">${isId ? 'Riwayat Detak Jantung' : 'Heart Rate History'}</span>
+              <strong class="tabular">${
+                bioModel.heartRateHistory.averageBpm !== null
+                  ? `${Math.round(bioModel.heartRateHistory.averageBpm)} BPM (${bioModel.heartRateHistory.minBpm ?? '--'}–${bioModel.heartRateHistory.maxBpm ?? '--'})`
+                  : bioModel.heartRateHistory.latestBpm !== null
+                    ? `${Math.round(bioModel.heartRateHistory.latestBpm)} BPM`
+                    : '—'
+              }</strong>
+            </div>
+            <div class="cd-stat-box">
+              <span class="small muted">${isId ? 'Detak Jantung Istirahat' : 'Resting Heart Rate'}</span>
+              <strong class="tabular">${bioModel.restingHeartRateBpm !== null ? `${Math.round(bioModel.restingHeartRateBpm)} BPM` : '—'}</strong>
+            </div>
+            <div class="cd-stat-box">
+              <span class="small muted">HRV (RMSSD)</span>
+              <strong class="tabular">${bioModel.hrvMs !== null ? `${Math.round(bioModel.hrvMs)} ms` : '—'}</strong>
+            </div>
+            <div class="cd-stat-box">
+              <span class="small muted">SpO2</span>
+              <strong class="tabular">${bioModel.spo2Pct !== null ? `${bioModel.spo2Pct}%` : '—'}</strong>
+            </div>
+          </div>
         </div>
 
-        <!-- 2. Recovery Readiness Score Card (Exact Image 3 Left) -->
+        <!-- 2. Internal Coach Saitama Readiness Card (ONLY computed when valid recovery inputs exist) -->
         <div class="fm-glass-card fm-s5-readiness">
           <div class="fm-s5-ready-ring">
             <svg viewBox="0 0 80 80" width="76" height="76">
@@ -825,61 +883,77 @@ export function renderInsightsView(
                 stroke-dasharray="${readinessCirc.toFixed(1)}" stroke-dashoffset="${readinessOff.toFixed(1)}" />
             </svg>
             <div class="fm-s5-ready-center">
-              <strong class="tabular">${readiness.score}%</strong>
-              <span>${readiness.score >= 75 ? 'High' : 'Steady'}</span>
+              <strong class="tabular">${readiness ? `${readiness.score}%` : '--'}</strong>
+              <span>${readiness ? (readiness.score >= 75 ? 'High' : 'Steady') : isId ? 'Kosong' : 'No data'}</span>
             </div>
           </div>
 
           <div class="fm-s5-ready-copy">
-            <div class="small muted" style="font-weight:700">Recovery Readiness</div>
-            <div style="color:var(--accent);font-weight:800;font-size:15px">${readiness.score >= 75 ? 'High' : escapeHtml(isId ? readiness.labelId : readiness.labelEn)}</div>
-            <div class="small muted">${escapeHtml(isId ? readiness.adviceId : "You're ready for a great workout today!")}</div>
+            <div class="small muted" style="font-weight:700">${isId ? 'Kesiapan Internal Coach Saitama' : 'Coach Saitama Wellness Readiness'}</div>
+            ${
+              readiness
+                ? `
+                  <div style="color:var(--accent);font-weight:800;font-size:15px">${escapeHtml(isId ? readiness.labelId : readiness.labelEn)}</div>
+                  <div class="small muted">${escapeHtml(isId ? readiness.adviceId : readiness.adviceEn)}</div>
+                `
+                : `
+                  <div style="font-weight:700;font-size:14px">${isId ? 'Belum cukup data pemulihan' : 'Not enough recovery data yet'}</div>
+                  <div class="small muted">${isId ? 'Catat tidur/kondisi harian atau sinkronkan Health Connect untuk melihat kesiapan latihan.' : 'Log your daily sleep/check-in or sync Health Connect to compute readiness.'}</div>
+                `
+            }
           </div>
-
-          <div class="fm-s5-ready-spark">${renderMiniSparklineSvg('#00E5FF', '#39FF14')}</div>
         </div>
 
-        <!-- 3. Sleep Tracking Card with Phase Bars 10 PM - 7 AM (Exact Image 3 Left) -->
-        <div class="fm-glass-card fm-s5-sleep">
-          <div>
-            <div class="small muted" style="font-weight:700">Sleep Tracking</div>
-            <div class="fm-s5-sleep-val tabular">
-              <span style="color:#00E5FF">${icon('moon', 18)}</span>
-              <strong>${sleepH}h ${sleepM}m</strong>
+        <!-- 3. Real Sleep Tracking & Sleep Stages Card -->
+        <div class="fm-glass-card stack-sm" style="padding:14px">
+          <div class="row-between" style="gap:8px;flex-wrap:wrap">
+            <div>
+              <div class="small muted" style="font-weight:700">${isId ? 'Durasi & Tahap Tidur' : 'Sleep Duration & Stages'}</div>
+              <div class="fm-s5-sleep-val tabular">
+                <span style="color:#00E5FF">${icon('moon', 18)}</span>
+                <strong>${escapeHtml(formatHoursHM(bioModel.sleepDurationHours))}</strong>
+              </div>
             </div>
-            <div class="small muted">Quality / ${sleepHrs >= 7 ? 'Good' : 'Fair'}</div>
+            <span class="small muted">${
+              bioModel.sleepSource === 'health_connect'
+                ? 'Health Connect'
+                : bioModel.sleepSource === 'manual'
+                  ? isId ? 'Catatan Manual' : 'Manual Log'
+                  : isId ? 'Belum ada data tidur' : 'No sleep data'
+            }</span>
           </div>
-          <div style="flex:1;max-width:170px">${renderSleepStagesSvg()}</div>
+          ${renderRealSleepStagesHtml(bioModel.sleepStages, isId)}
         </div>
 
-        <!-- 4. Weekly Trend 2-Column Card (Exact Image 3 Left Bottom) -->
+        <!-- 4. Weekly Trend 2-Column Card (Strictly from real logs; '—' when missing) -->
         <div class="fm-s5-week-grid">
           <div class="fm-glass-card fm-s5-week-bars">
-            <div class="small" style="font-weight:700;margin-bottom:10px">Weekly Trend</div>
+            <div class="small" style="font-weight:700;margin-bottom:10px">${isId ? 'Tren Tidur 7 Hari' : 'Weekly Sleep Trend'}</div>
             <div class="fm-s5-pills-row">
               ${weekPillDays
-                .map(
-                  (d, idx) => `
+                .map((d, idx) => {
+                  const pct = bioModel.weeklyDayBars[idx]?.pct ?? null;
+                  return `
                     <div class="fm-s5-pill-col">
-                      <div class="fm-s5-pill-track"><div class="fm-s5-pill-fill" style="height:${weekPillHeights[idx]}%"></div></div>
+                      <div class="fm-s5-pill-track"><div class="fm-s5-pill-fill" style="height:${pct ?? 0}%"></div></div>
                       <span>${d}</span>
                     </div>
-                  `,
-                )
+                  `;
+                })
                 .join('')}
             </div>
           </div>
           <div class="fm-glass-card fm-s5-week-avg">
             <div class="row-between small" style="font-weight:700;margin-bottom:6px">
-              <span>7 Days</span><span>›</span>
+              <span>${isId ? '7 Hari' : '7 Days'}</span><span>›</span>
             </div>
-            <div class="fm-s5-avg-line"><span>Avg. Sleep</span><strong class="tabular">7h 32m</strong></div>
-            <div class="fm-s5-avg-line"><span>Avg. HRV</span><strong class="tabular">${hrvMs}ms</strong></div>
-            <div class="fm-s5-avg-line"><span>Avg. Recovery</span><strong class="tabular">${avgMuscleRec}%</strong></div>
+            <div class="fm-s5-avg-line"><span>${isId ? 'Rata-rata Tidur' : 'Avg. Sleep'}</span><strong class="tabular">${escapeHtml(formatHoursHM(bioModel.weeklySleepAvgHours))}</strong></div>
+            <div class="fm-s5-avg-line"><span>HRV</span><strong class="tabular">${bioModel.weeklyHrvAvgMs !== null ? `${Math.round(bioModel.weeklyHrvAvgMs)} ms` : '—'}</strong></div>
+            <div class="fm-s5-avg-line"><span>${isId ? 'Pemulihan Otot' : 'Muscle Rec.'}</span><strong class="tabular">${avgMuscleRec !== null ? `${avgMuscleRec}%` : '—'}</strong></div>
           </div>
         </div>
 
-        <!-- 5. Image 4 Panel 2: 3D Muscle Activation & Fatigue Heatmap -->
+        <!-- 5. 3D Muscle Activation & Fatigue Heatmap -->
         ${renderRecoveryHeatmapHtml(ctx)}
 
         <!-- 6. Couple Challenge & Partner Nudge -->
@@ -912,8 +986,11 @@ export function renderInsightsView(
                           .slice(0, 15)
                           .map(
                             (h) =>
-                              `<div class="panel-alt row-between small">
-                                <div><strong>${escapeHtml(h.title)}</strong><div class="muted tabular">${escapeHtml(h.dateISO)} &bull; ${Math.round(h.durationSec / 60)} ${isId ? 'mnt' : 'min'} &bull; ${h.kcal} kcal</div></div>
+                              `<div class="panel-alt row-between small" style="gap:8px;flex-wrap:wrap">
+                                <div>
+                                  <strong>${escapeHtml(h.title)}</strong>
+                                  <div class="muted tabular">${escapeHtml(h.dateISO)} &bull; ${Math.round(h.durationSec / 60)} ${isId ? 'mnt' : 'min'} &bull; ${h.kcal} kcal${h.heartRateAverage ? ` &bull; Avg ${h.heartRateAverage} BPM${h.heartRateMaximum ? ` (Max ${h.heartRateMaximum})` : ''}` : ''}</div>
+                                </div>
                                 <span class="tabular muted">${h.cameraValidReps} ${isId ? 'benar' : 'clean'} / ${h.cameraRejectedReps} ${isId ? 'salah' : 'fault'}</span>
                               </div>`,
                           )
@@ -1183,79 +1260,48 @@ export function renderInsightsView(
   };
 
   function bindHrEvents(isId: boolean): void {
-    container.querySelector('#btn-hr-sim')?.addEventListener('click', () => {
-      if (hrZoneMode === 'active') {
-        hrZoneMode = 'rest';
-        hrBpm = 72;
-      } else {
-        hrZoneMode = 'active';
-        hrBpm = 142;
+    container.querySelector('#btn-s6-manage-devices')?.addEventListener('click', () => {
+      stopCompanionTimer();
+      stopLiveHrTracking();
+      ctx.navigate('devices');
+    });
+
+    container.querySelector('#btn-s6-reconnect')?.addEventListener('click', async () => {
+      hrStatusMsg = isId ? 'Menghubungkan ulang...' : 'Reconnecting...';
+      paint();
+      try {
+        await ctx.wearable.bluetooth.manualReconnect();
+        hrStatusMsg = '';
+      } catch {
+        hrStatusMsg = isId
+          ? 'Gagal menyambung ulang. Buka Perangkat Terhubung untuk memindai ulang.'
+          : 'Reconnect failed. Open Connected Devices to scan again.';
       }
-      hrStatusMsg = isId ? `Zona detak jantung: ${hrBpm} BPM.` : `Heart rate preview: ${hrBpm} BPM.`;
       paint();
     });
 
-    container.querySelector('#btn-ble-hr')?.addEventListener('click', async () => {
-      if (hrConnected) {
-        hrConnected = false;
-        hrDeviceName = '';
-        hrBpm = 142;
-        hrStatusMsg = isId ? 'Sensor HR diputuskan.' : 'HR sensor disconnected.';
-        paint();
-        return;
-      }
-      const nav = navigator as unknown as {
-        bluetooth?: {
-          requestDevice: (opts: { filters: Array<{ services: string[] }> }) => Promise<{
-            name?: string;
-            gatt?: {
-              connect: () => Promise<{
-                getPrimaryService: (svc: string) => Promise<{
-                  getCharacteristic: (chr: string) => Promise<{
-                    startNotifications: () => Promise<void>;
-                    addEventListener: (ev: string, cb: (e: { target: { value: DataView } }) => void) => void;
-                  }>;
-                }>;
-              }>;
-            };
-          }>;
-        };
-      };
-      if (!nav.bluetooth) {
-        hrStatusMsg = isId
-          ? 'Web Bluetooth hanya tersedia di Chrome Android/Desktop.'
-          : 'Web Bluetooth requires Chrome on Android/Desktop.';
-        paint();
-        return;
-      }
-      try {
-        const device = await nav.bluetooth.requestDevice({ filters: [{ services: ['heart_rate'] }] });
-        const server = await device.gatt?.connect();
-        const service = await server?.getPrimaryService('heart_rate');
-        const char = await service?.getCharacteristic('heart_rate_measurement');
-        if (char) {
-          await char.startNotifications();
-          char.addEventListener('characteristicvaluechanged', (ev) => {
-            const val = ev.target.value;
-            const flags = val.getUint8(0);
-            hrBpm = (flags & 0x1) !== 0 ? val.getUint16(1, true) : val.getUint8(1);
-            paint();
-          });
-        }
-        hrConnected = true;
-        hrDeviceName = device.name ?? 'HR Sensor';
-        hrStatusMsg = isId ? `Terhubung ke ${hrDeviceName}.` : `Connected to ${hrDeviceName}.`;
-        paint();
-      } catch {
-        hrStatusMsg = isId ? 'Pairing dibatalkan atau sensor tidak ditemukan.' : 'Pairing cancelled or no sensor found.';
-        paint();
-      }
+    container.querySelector('#btn-s6-disconnect')?.addEventListener('click', () => {
+      showCompanionDisconnectConfirm = true;
+      paint();
+    });
+
+    container.querySelector('#btn-s6-disc-cancel')?.addEventListener('click', () => {
+      showCompanionDisconnectConfirm = false;
+      paint();
+    });
+
+    container.querySelector('#btn-s6-disc-confirm')?.addEventListener('click', async () => {
+      showCompanionDisconnectConfirm = false;
+      await ctx.wearable.bluetooth.disconnect();
+      hrStatusMsg = isId ? 'Sensor detak jantung diputuskan.' : 'Heart rate sensor disconnected.';
+      paint();
     });
   }
 
   function bindCommon(): void {
     container.querySelector('#tab-dashboard')?.addEventListener('click', () => {
       stopCompanionTimer();
+      stopLiveHrTracking();
       companionRunning = false;
       subTab = 'dashboard';
       paint();
@@ -1266,9 +1312,15 @@ export function renderInsightsView(
     });
     container.querySelector('#tab-report')?.addEventListener('click', () => {
       stopCompanionTimer();
+      stopLiveHrTracking();
       companionRunning = false;
       subTab = 'report';
       paint();
+    });
+    container.querySelector('#btn-bio-devices')?.addEventListener('click', () => {
+      stopCompanionTimer();
+      stopLiveHrTracking();
+      ctx.navigate('devices');
     });
     container.querySelector('#btn-together-signin')?.addEventListener('click', () => ctx.navigate('settings'));
     container.querySelector('#btn-refresh-together')?.addEventListener('click', () => {

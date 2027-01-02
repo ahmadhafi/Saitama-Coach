@@ -4,8 +4,10 @@ import { renderPoseOverlay } from '../../cv/debugOverlay';
 import { renderExerciseVisual, resolveMovementVisualId } from '../../cv/exercises/movementVisuals';
 import { getCameraExerciseSpec } from '../../cv/exercises';
 import { LocalPoseEngine } from '../../cv/poseEngine';
+import type { WearableManager } from '../../services/wearable';
 import { escapeHtml } from '../utils/html';
 import { icon } from '../utils/icons';
+import { computeHeartRateZone } from './LiveHeartRateUiHelpers';
 import type {
   CameraExerciseId,
   ExerciseAnalyzer,
@@ -34,6 +36,9 @@ export interface CameraCoachPanelOptions {
   voiceCoach: VoiceCoach;
   debugDefault: boolean;
   guideDefault: boolean;
+  /** Optional BLE wearable manager for non-blocking live BPM/zone HUD (never counts reps!) */
+  wearable?: WearableManager;
+  userAgeYears?: number;
   onCompleteSet(result: CameraSetCompletion): void;
   onCancel?(): void;
 }
@@ -181,6 +186,8 @@ export class CameraCoachPanel {
   private setRestRemainingSec = 0;
   private setRestTimer: number | null = null;
   private finishingExercise = false;
+  private bleHudUnsub: (() => void) | null = null;
+  private lastBleHudUpdateMs = 0;
 
   constructor(opts: CameraCoachPanelOptions) {
     this.opts = opts;
@@ -203,6 +210,10 @@ export class CameraCoachPanel {
     if (this.elapsedTimer !== null) {
       window.clearInterval(this.elapsedTimer);
       this.elapsedTimer = null;
+    }
+    if (this.bleHudUnsub) {
+      this.bleHudUnsub();
+      this.bleHudUnsub = null;
     }
   }
 
@@ -639,6 +650,21 @@ export class CameraCoachPanel {
           <button id="btn-toggle-demo" class="btn btn-sm">${isId ? 'Contoh' : 'Demo'}</button>
         </div>
 
+        ${
+          this.opts.wearable
+            ? `
+              <div class="panel-alt row-between" style="gap:8px;flex-wrap:wrap;padding:8px 12px" aria-label="${isId ? 'Monitor Detak Jantung BLE' : 'BLE Heart Rate HUD'}">
+                <div class="row" style="gap:8px">
+                  <span class="fm-heart-red">${icon('heart', 14)}</span>
+                  <strong id="cam-ble-bpm" class="tabular">-- BPM</strong>
+                  <span id="cam-ble-zone" class="small muted">—</span>
+                </div>
+                <span id="cam-ble-status" class="fm-chip-cyan">${isId ? 'Sensor belum aktif' : 'Sensor off'}</span>
+              </div>
+            `
+            : ''
+        }
+
         <div id="set-tracker-host">${this.renderSetTrackerHtml()}</div>
         <div id="cam-error-box" class="panel-alt small" style="display:none"></div>
 
@@ -765,6 +791,35 @@ export class CameraCoachPanel {
       const el = this.opts.container.querySelector('#fm-elapsed-txt');
       if (el) el.textContent = `${mm}:${ss}`;
     }, 1000);
+
+    if (this.opts.wearable) {
+      const updateBleHud = (force = false) => {
+        if (this.disposed || this.mode !== 'active' || !this.opts.wearable) return;
+        const now = Date.now();
+        if (!force && now - this.lastBleHudUpdateMs < 500) return;
+        this.lastBleHudUpdateMs = now;
+        const snap = this.opts.wearable.liveHeartRate.getSnapshot();
+        const isLive = snap.isLiveIndicatorVisible && snap.currentBpm !== null;
+        const zone = isLive ? computeHeartRateZone(snap.currentBpm, this.opts.userAgeYears, isId) : null;
+        const bpmEl = this.opts.container.querySelector('#cam-ble-bpm');
+        const zoneEl = this.opts.container.querySelector('#cam-ble-zone');
+        const statusEl = this.opts.container.querySelector('#cam-ble-status');
+        if (bpmEl) bpmEl.textContent = isLive ? `${snap.currentBpm} BPM` : '-- BPM';
+        if (zoneEl) zoneEl.textContent = zone ? zone.label : '—';
+        if (statusEl) {
+          statusEl.textContent = isLive
+            ? `${snap.deviceName || 'BLE'} • LIVE`
+            : snap.signalFreshness === 'signal_lost'
+              ? isId ? 'Sinyal terputus' : 'Signal lost'
+              : snap.signalFreshness === 'waiting_for_data'
+                ? isId ? 'Menunggu data' : 'Waiting'
+                : isId ? 'Sensor belum aktif' : 'Sensor off';
+          statusEl.classList.toggle('cd-is-live', isLive);
+        }
+      };
+      updateBleHud(true);
+      this.bleHudUnsub = this.opts.wearable.liveHeartRate.subscribe(() => updateBleHud(false));
+    }
 
     this.opts.container.querySelector('#btn-pause-analysis')?.addEventListener('click', () => {
       this.isPaused = !this.isPaused;

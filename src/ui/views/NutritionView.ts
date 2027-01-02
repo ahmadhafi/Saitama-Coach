@@ -13,6 +13,7 @@ import {
 import { addDaysISO } from '../../domain/schedule';
 import type { BodyMeasurementEntry, DailyWellnessLog, MealLogEntry } from '../../domain/types';
 import { getLang } from '../../i18n/translations';
+import { buildNutritionEnergyBreakdown } from '../../services/wearable';
 import type {
   FoodVisionAnalysisResponse,
   FoodVisionDetectedItem,
@@ -352,7 +353,6 @@ export function renderNutritionView(container: HTMLElement, ctx: AppContext): vo
     const carbPct = Math.min(100, Math.round((intake.carbsG / Math.max(1, targets.carbsG)) * 100));
     const fatPct = Math.min(100, Math.round((intake.fatG / Math.max(1, targets.fatG)) * 100));
     const waterPct = Math.min(100, Math.round((intake.waterMl / Math.max(1, targets.waterMl)) * 100));
-    const kcalRemaining = Math.max(0, targets.calories - intake.kcal);
 
     const mealRatio = Math.min(1.25, Math.max(0.2, intake.kcal / Math.max(1, targets.calories)));
     const micros = [
@@ -733,6 +733,13 @@ export function renderNutritionView(container: HTMLElement, ctx: AppContext): vo
         })
       : null;
 
+    const energyBreakdown = buildNutritionEnergyBreakdown(
+      targets,
+      intake.kcal,
+      ctx.wearable,
+      ctx.syncClient.getStatus().user?.id ?? 'local_user',
+    );
+
     const todayFormatted = new Date(`${ctx.todayISO}T12:00:00`).toLocaleDateString(
       isId ? 'id-ID' : 'en-US',
       { month: 'short', day: 'numeric', year: 'numeric' },
@@ -754,21 +761,21 @@ export function renderNutritionView(container: HTMLElement, ctx: AppContext): vo
         <!-- 1. Daily Caloric Dial + Remaining / Goal / Today Side Card -->
         <div class="fm-s4-hero-grid">
           <div class="fm-glass-card fm-s4-dial-card">
-            ${buildDailyCaloriesDialSvg(intake.kcal, targets.calories, isId)}
+            ${buildDailyCaloriesDialSvg(energyBreakdown.caloriesConsumed, energyBreakdown.dailyCalorieTarget, isId)}
           </div>
           <div class="fm-glass-card fm-s4-summary-card">
             <div class="fm-s4-sum-row">
               <span class="fm-s4-sum-ico is-lime">${icon('flame', 15)}</span>
               <div>
-                <div class="fm-s4-sum-lbl">${isId ? 'Sisa' : 'Remaining'}</div>
-                <div class="fm-s4-sum-val tabular">${kcalRemaining.toLocaleString()} kcal</div>
+                <div class="fm-s4-sum-lbl">${isId ? 'Sisa Anggaran' : 'Remaining Budget'}</div>
+                <div class="fm-s4-sum-val tabular">${energyBreakdown.remainingCalorieBudget.toLocaleString()} kcal</div>
               </div>
             </div>
             <div class="fm-s4-sum-row">
               <span class="fm-s4-sum-ico is-lime">${icon('utensils', 15)}</span>
               <div>
-                <div class="fm-s4-sum-lbl">${isId ? 'Target' : 'Goal'}</div>
-                <div class="fm-s4-sum-val tabular">${targets.calories.toLocaleString()} kcal</div>
+                <div class="fm-s4-sum-lbl">${isId ? 'Target Harian' : 'Daily Target'}</div>
+                <div class="fm-s4-sum-val tabular">${energyBreakdown.dailyCalorieTarget.toLocaleString()} kcal</div>
               </div>
             </div>
             <div class="fm-s4-sum-row">
@@ -779,6 +786,37 @@ export function renderNutritionView(container: HTMLElement, ctx: AppContext): vo
               </div>
             </div>
           </div>
+        </div>
+
+        <!-- 1b. Separated Wearable Energy Balance (No Double Counting) -->
+        <div class="fm-glass-card stack-sm" style="padding:14px">
+          <div class="row-between" style="gap:8px;flex-wrap:wrap">
+            <strong class="small">${isId ? 'Ringkasan Energi & Smartwatch' : 'Energy & Wearable Breakdown'}</strong>
+            <span class="small muted tabular">${energyBreakdown.lastSyncAtISO ? `${isId ? 'Sinkron' : 'Synced'} ${escapeHtml(energyBreakdown.lastSyncAtISO.slice(11, 16))}` : isId ? 'Belum disinkronkan' : 'Not synced'}</span>
+          </div>
+          <div class="cd-status-grid">
+            <div class="cd-stat-box">
+              <span class="small muted">${isId ? 'Kalori Dikonsumsi' : 'Calories Consumed'}</span>
+              <strong class="tabular">${energyBreakdown.caloriesConsumed.toLocaleString()} kcal</strong>
+            </div>
+            <div class="cd-stat-box">
+              <span class="small muted">${isId ? 'Kalori Aktif Terbakar' : 'Active Calories Burned'}</span>
+              <strong class="tabular">${energyBreakdown.activeCaloriesBurned !== null ? `${Math.round(energyBreakdown.activeCaloriesBurned).toLocaleString()} kcal` : '—'}</strong>
+            </div>
+            <div class="cd-stat-box">
+              <span class="small muted">${isId ? 'Total Kalori Terbakar' : 'Total Calories Burned'}</span>
+              <strong class="tabular">${energyBreakdown.totalCaloriesBurned !== null ? `${Math.round(energyBreakdown.totalCaloriesBurned).toLocaleString()} kcal` : '—'}</strong>
+            </div>
+            <div class="cd-stat-box">
+              <span class="small muted">${isId ? 'Target / Sisa Anggaran' : 'Target / Remaining'}</span>
+              <strong class="tabular">${energyBreakdown.dailyCalorieTarget.toLocaleString()} / ${energyBreakdown.remainingCalorieBudget.toLocaleString()} kcal</strong>
+            </div>
+          </div>
+          <p class="small muted" style="margin:0">${
+            isId
+              ? 'Target kalori harian sudah memperhitungkan tingkat aktivitas Anda. Kalori aktif smartwatch ditampilkan terpisah agar tidak terjadi perhitungan ganda.'
+              : 'Your daily calorie target already accounts for your activity level. Smartwatch active calories are shown separately to avoid double-counting.'
+          }</p>
         </div>
 
         <!-- 2. Macronutrient Progress Bars (Cyan / Amber / Purple) -->

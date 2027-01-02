@@ -112,10 +112,62 @@ export function renderSettingsView(
     `
     : '';
 
+  const hcAvail = ctx.wearable.healthConnect.checkAvailability();
+  const bleLive = ctx.wearable.liveHeartRate.getSnapshot();
+  const hcAuthorized =
+    hcAvail.authorizationState === 'authorized' || hcAvail.authorizationState === 'partial';
+  const hcSummaryText = hcAuthorized
+    ? isId
+      ? 'Health Connect diizinkan'
+      : 'Health Connect authorized'
+    : hcAvail.status === 'available'
+      ? isId
+        ? 'Health Connect siap diatur'
+        : 'Health Connect ready'
+      : isId
+        ? 'Health Connect tidak tersedia'
+        : 'Health Connect unavailable';
+  const bleSummaryText =
+    bleLive.connectionStatus === 'live' && bleLive.currentBpm !== null
+      ? `${bleLive.deviceName || 'BLE HR'} • ${bleLive.currentBpm} BPM`
+      : bleLive.connectionStatus === 'connected' || bleLive.connectionStatus === 'waiting_for_data'
+        ? `${bleLive.deviceName || 'BLE HR'} • ${isId ? 'Menunggu BPM' : 'Waiting for BPM'}`
+        : isId
+          ? 'Live BLE belum terhubung'
+          : 'Live BLE not connected';
+
+  const connectedDevicesCardHtml = ctx.wearable.isFeatureEnabled()
+    ? `
+    <div class="panel stack-sm">
+      <div class="kicker">${isId ? 'Smartwatch & Sensor (Opsional)' : 'Smartwatch & Sensors (Optional)'}</div>
+      <div class="row-between" style="gap:8px;flex-wrap:wrap">
+        <div style="min-width:0">
+          <h2 style="margin:0">${isId ? 'Perangkat Terhubung' : 'Connected Devices'}</h2>
+          <p class="small muted" style="margin:4px 0 0">${
+            isId
+              ? 'Garmin, Huawei, Samsung Galaxy Watch, Amazfit, COROS & sensor detak jantung BLE.'
+              : 'Garmin, Huawei, Samsung Galaxy Watch, Amazfit, COROS & BLE heart rate monitors.'
+          }</p>
+        </div>
+      </div>
+      <div class="row" style="gap:6px;flex-wrap:wrap">
+        <span class="fm-chip-cyan">${escapeHtml(hcSummaryText)}</span>
+        <span class="fm-chip-cyan">${escapeHtml(bleSummaryText)}</span>
+      </div>
+      <div class="row">
+        <button id="btn-open-connected-devices" class="btn btn-primary btn-sm cd-touch-btn" type="button">
+          ${isId ? 'Kelola Perangkat Terhubung' : 'Manage Connected Devices'}
+        </button>
+      </div>
+    </div>
+  `
+    : '';
+
   container.innerHTML = `
     <div class="stack">
       ${androidSectionHtml}
       ${syncSectionHtml}
+      ${connectedDevicesCardHtml}
 
       <div class="panel stack-sm">
         <div class="kicker">${isId ? 'Profil & Tes Awal' : 'Profile & Baseline Test'}</div>
@@ -278,6 +330,10 @@ export function renderSettingsView(
   });
   container.querySelector('#btn-android-reload')?.addEventListener('click', () => {
     androidBridge?.reloadLatest?.();
+  });
+
+  container.querySelector('#btn-open-connected-devices')?.addEventListener('click', () => {
+    ctx.navigate('devices');
   });
 
   container.querySelector('#btn-test-voice')?.addEventListener('click', () => {
@@ -446,6 +502,8 @@ export function renderSettingsView(
   }
 
   container.querySelector('#btn-settings-signout')?.addEventListener('click', async () => {
+    const prevUserId = ctx.syncClient.getStatus().user?.id;
+    await ctx.wearable.resetForUser(prevUserId);
     await ctx.syncClient.signOut(ctx.store);
     await ctx.refreshState(false);
     if (onRequireAuth) onRequireAuth();
